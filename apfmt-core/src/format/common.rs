@@ -8,6 +8,18 @@ pub(super) fn format_name(fmt: &Formatter, name: Name) -> Frag {
     fmt.token(name.ident_token().unwrap(), Word)
 }
 
+/// The name of an item that can be `_` instead, which the parser does not wrap in a `Name`
+pub(super) fn format_name_or_underscore(
+    fmt: &Formatter,
+    name: Option<Name>,
+    underscore: Option<SyntaxToken>,
+) -> Frag {
+    match name {
+        Some(name) => format_name(fmt, name),
+        None => fmt.token(underscore.unwrap(), Word),
+    }
+}
+
 pub(super) fn format_lifetime(fmt: &Formatter, lifetime: Lifetime) -> Frag {
     fmt.token(lifetime.lifetime_ident_token().unwrap(), Word)
 }

@@ -16,7 +16,7 @@ use super::ty::{format_ret_type, format_type, format_type_annotation};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{has_comments, is_code_kind};
 use crate::doc::Cost;
-use crate::format::common::{format_lifetime, format_name};
+use crate::format::common::{format_lifetime, format_name, format_name_or_underscore};
 use crate::formatter::Edge::{Comma, Operator, Tight, Word};
 use crate::formatter::{Builder, Formatter, Frag, NextLine};
 use crate::layout::list::{
@@ -483,7 +483,7 @@ fn variant_parts(fmt: &Formatter, variant: Variant) -> VariantParts {
     });
     VariantParts {
         attrs,
-        name: format_name(fmt, variant.name().unwrap()),
+        name: format_name_or_underscore(fmt, variant.name(), variant.underscore_token()),
         fields,
         discriminant,
     }
@@ -607,11 +607,11 @@ fn format_use_tree(fmt: &Formatter, tree: UseTree) -> Frag {
 fn format_rename(fmt: &Formatter, rename: Rename) -> Frag {
     let mut builder = Builder::new(fmt);
     builder.push_token(rename.as_token().unwrap(), Word);
-    match (rename.name(), rename.underscore_token()) {
-        (Some(name), _) => builder.push(format_name(fmt, name)),
-        (None, Some(token)) => builder.push_token(token, Word),
-        (None, None) => panic!("{rename:?}"),
-    }
+    builder.push(format_name_or_underscore(
+        fmt,
+        rename.name(),
+        rename.underscore_token(),
+    ));
     builder.into_frag()
 }
 
@@ -839,11 +839,7 @@ fn push_typed_value(
 /// `const NAME: Type = value;` or `const _: Type = value;`
 fn format_const(fmt: &Formatter, item: Const) -> Frag {
     let mut builder = Builder::new(fmt);
-    let name = match (item.name(), item.underscore_token()) {
-        (Some(name), _) => format_name(fmt, name),
-        (None, Some(token)) => fmt.token(token, Word),
-        (None, None) => panic!("{item:?}"),
-    };
+    let name = format_name_or_underscore(fmt, item.name(), item.underscore_token());
     let keyword = item.const_token().unwrap();
     builder.push(format_item_head(
         fmt,
