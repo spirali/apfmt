@@ -20,7 +20,7 @@ pub use crate::config::{Config, NewlineStyle};
 use crate::format::format_source_file;
 use crate::formatter::{Builder, Formatter, Unsupported};
 use crate::rewrite::rewrite_source;
-use crate::syntax_utils::LineColumns;
+use crate::syntax_utils::{LineColumns, missing_array_lengths};
 pub use config::cargo::{CARGO_MANIFEST_NAME, find_cargo_manifest};
 pub use error::{Error, Result, UnsupportedSyntax};
 pub use ra_ap_syntax::Edition;
@@ -71,11 +71,13 @@ fn print_tree(source_file: &SourceFile) {
 
 fn parse_source_code(config: &Config, code: &str) -> Result<SourceFile> {
     let parse = SourceFile::parse(code, config.edition);
-    let errors = parse.errors();
+    let tree = parse.tree();
+    let mut errors = parse.errors();
+    errors.extend(missing_array_lengths(tree.syntax()));
     if !errors.is_empty() {
         return Err(Error::SyntaxErrors(errors));
     }
-    Ok(parse.tree())
+    Ok(tree)
 }
 
 /// The parsed source, the tree to format and its text: the source after the rewrites, parsed again
@@ -195,6 +197,14 @@ mod tests {
             out,
             format!("fn f() {{\n    g(\n        {literal},\n        1,\n    );\n}}")
         );
+    }
+
+    #[test]
+    fn array_without_length_is_syntax_error() {
+        for code in ["fn main() { [[];] }", "const A: [u8; 1] = [1;];"] {
+            let result = format_source_code(&Config::default(), code);
+            assert!(matches!(result, Err(Error::SyntaxErrors(errors)) if errors.len() == 1));
+        }
     }
 
     #[test]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- An array without a length (`[x;]`) no longer causes a panic: it is reported as a syntax error, and copied unchanged in a macro.
+
 ## 0.2.0 (2026-12-14)
 
 ### Changed

@@ -5,8 +5,8 @@ use rustc_hash::FxHashMap;
 use crate::comments::{is_code_kind, line_indentation};
 use ra_ap_syntax::ast::{self, HasAttrs, HasModuleItem};
 use ra_ap_syntax::{
-    AstNode, Edition, NodeOrToken, SourceFile, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken,
-    T, TextRange, TextSize,
+    AstNode, Edition, NodeOrToken, SourceFile, SyntaxElement, SyntaxError, SyntaxKind, SyntaxNode,
+    SyntaxToken, T, TextRange, TextSize,
 };
 
 pub(crate) fn has_attrs(node: &impl HasAttrs) -> bool {
@@ -485,6 +485,17 @@ fn has_chained_comparison(node: &SyntaxNode) -> bool {
         })
 }
 
+/// `[x;]`: rust-analyzer parses it without an error, rustc rejects it
+pub(crate) fn missing_array_lengths(node: &SyntaxNode) -> impl Iterator<Item = SyntaxError> {
+    node.descendants()
+        .filter_map(ast::ArrayExpr::cast)
+        .filter(|array| array.semicolon_token().is_some() && array.exprs().count() < 2)
+        .filter_map(|array| array.r_brack_token())
+        .map(|bracket| {
+            SyntaxError::new_at_offset("expected expression", bracket.text_range().start())
+        })
+}
+
 /// `substituted` parsed between `prefix` and `suffix` as the node `pick` finds; `None` on syntax
 /// errors, punctuation spacing changes, or if the node is not exactly the text.
 fn reparse<N: AstNode>(
@@ -501,7 +512,10 @@ fn reparse<N: AstNode>(
     );
     let file = SourceFile::parse(&format!("{prefix}{text}{suffix}"), edition);
     let root = file.tree().syntax().clone();
-    if !file.errors().is_empty() || has_chained_comparison(&root) {
+    if !file.errors().is_empty()
+        || has_chained_comparison(&root)
+        || missing_array_lengths(&root).next().is_some()
+    {
         return None;
     }
     let node = pick(file.tree())?;
