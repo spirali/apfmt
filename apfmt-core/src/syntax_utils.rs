@@ -163,6 +163,7 @@ pub(crate) type Placeholders = FxHashMap<SyntaxToken, String>;
 pub(crate) struct Reparsed<N> {
     pub node: N,
     pub placeholders: Vec<(SyntaxToken, String)>,
+    pub origin: ReparseOrigin,
 }
 
 impl<N> Reparsed<N> {
@@ -170,6 +171,28 @@ impl<N> Reparsed<N> {
         Reparsed {
             node: f(self.node),
             placeholders: self.placeholders,
+            origin: self.origin,
+        }
+    }
+}
+
+/// Where the text parsed again comes from: `source`, the token tree in the text it was parsed from,
+/// starts at `start` in the new text, which is a copy of it for `exact_len` bytes
+#[derive(Clone, Copy)]
+pub(crate) struct ReparseOrigin {
+    source: TextRange,
+    start: TextSize,
+    exact_len: TextSize,
+}
+
+impl ReparseOrigin {
+    /// The range in the text parsed before; the whole token tree after a placeholder of another
+    /// length
+    pub fn map_range(&self, range: TextRange) -> TextRange {
+        let exact = TextRange::at(self.start, self.exact_len);
+        match exact.contains_range(range) {
+            true => range - self.start + self.source.start(),
+            false => self.source,
         }
     }
 }
@@ -237,6 +260,7 @@ fn parse_cfg_arms(
     let predicates = cfg_arm_predicates(tree, edition, placeholders)?;
     let mut text = String::new();
     let mut substituted = Vec::new();
+    let mut first_shift = None;
     for token in tree.syntax().descendants_with_tokens() {
         let Some(token) = token.into_token() else {
             continue;
@@ -246,6 +270,9 @@ fn parse_cfg_arms(
         if let Some((range, predicate)) = predicate {
             if token.text_range().start() == range.start() {
                 let placeholder = "_cfg";
+                if usize::from(range.len()) != placeholder.len() {
+                    first_shift.get_or_insert(text.len());
+                }
                 substituted.push((text.len(), placeholder.len(), predicate.clone()));
                 text.push_str(placeholder);
             }
@@ -259,6 +286,7 @@ fn parse_cfg_arms(
     let substituted = SubstitutedText {
         text,
         placeholders: substituted,
+        first_shift,
     };
     let around = ("fn __apfmt() { match () ", " }");
     reparse(tree, &substituted, around, edition, |file| {
@@ -352,6 +380,8 @@ struct SubstitutedText {
     text: String,
     /// The offset and length of each placeholder in `text`, with the text it stands for
     placeholders: Vec<(usize, usize, String)>,
+    /// The offset of the first placeholder whose length differs from the source it replaces
+    first_shift: Option<usize>,
 }
 
 /// The text of `tree`; with `specifiers` (a `macro_rules!` transcriber), `$name` is replaced by a
@@ -363,6 +393,7 @@ fn substituted_text(
 ) -> Option<SubstitutedText> {
     let mut text = String::new();
     let mut substituted = Vec::new();
+    let mut first_shift = None;
     let tokens: Vec<_> = (tree.syntax().descendants_with_tokens())
         .filter_map(|e| e.into_token())
         .collect();
@@ -378,6 +409,9 @@ fn substituted_text(
                     return None;
                 }
                 let placeholder = STATEMENTS_PLACEHOLDER;
+                if source.len() != placeholder.len() {
+                    first_shift.get_or_insert(text.len());
+                }
                 substituted.push((text.len(), placeholder.len(), source));
                 text.push_str(placeholder);
                 i = end + 1;
@@ -392,6 +426,9 @@ fn substituted_text(
                 _ => format!("_{}", name.text()),
             };
             let source = format!("${}", name.text());
+            if source.len() != placeholder.len() {
+                first_shift.get_or_insert(text.len());
+            }
             substituted.push((text.len(), placeholder.len(), source));
             text.push_str(&placeholder);
             continue;
@@ -404,6 +441,7 @@ fn substituted_text(
     Some(SubstitutedText {
         text,
         placeholders: substituted,
+        first_shift,
     })
 }
 
@@ -552,7 +590,16 @@ fn reparse<N: AstNode>(
                 .then(|| (token, source.clone()))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(Reparsed { node, placeholders })
+    let origin = ReparseOrigin {
+        source: tree.syntax().text_range(),
+        start: TextSize::from(prefix.len() as u32),
+        exact_len: TextSize::from(substituted.first_shift.unwrap_or(text.len()) as u32),
+    };
+    Some(Reparsed {
+        node,
+        placeholders,
+        origin,
+    })
 }
 
 /// The token tree parsed as `N` (`(...)` as call arguments, `[...]` as an array); `None` if it does

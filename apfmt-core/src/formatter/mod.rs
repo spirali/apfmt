@@ -13,7 +13,7 @@ use crate::doc::{
 };
 use crate::formatter::Edge::{Keyword, LineStart, Nothing, Word};
 use crate::resolver::Resolver;
-use crate::syntax_utils::{Placeholders, Reparsed};
+use crate::syntax_utils::{Placeholders, ReparseOrigin, Reparsed};
 pub(crate) use builder::Builder;
 use frag::{Branch, Branches};
 pub(crate) use frag::{Edge, Frag};
@@ -64,6 +64,8 @@ pub(crate) struct Formatter<'a> {
     placed: RefCell<FxHashSet<TextRange>>,
     /// The placeholders of the nodes parsed again that are being formatted (see `format_reparsed`)
     placeholders: RefCell<Placeholders>,
+    /// Of the nodes parsed again that are being formatted, the innermost last
+    reparse_origins: RefCell<Vec<ReparseOrigin>>,
 }
 
 impl<'a> Formatter<'a> {
@@ -75,6 +77,7 @@ impl<'a> Formatter<'a> {
             align_group_id_counter: Cell::new(AlignGroup::new(0)),
             placed: RefCell::new(FxHashSet::default()),
             placeholders: RefCell::new(Placeholders::default()),
+            reparse_origins: RefCell::new(Vec::new()),
         }
     }
 
@@ -123,13 +126,19 @@ impl<'a> Formatter<'a> {
         reparse: impl FnOnce(&Placeholders) -> Option<Reparsed<N>>,
         format: impl FnOnce(N) -> Frag,
     ) -> Option<Frag> {
-        let Reparsed { node, placeholders } = reparse(&self.placeholders.borrow())?;
+        let Reparsed {
+            node,
+            placeholders,
+            origin,
+        } = reparse(&self.placeholders.borrow())?;
         let added: Vec<_> = placeholders
             .iter()
             .map(|(token, _)| token.clone())
             .collect();
         self.placeholders.borrow_mut().extend(placeholders);
+        self.reparse_origins.borrow_mut().push(origin);
         let frag = format(node);
+        self.reparse_origins.borrow_mut().pop();
         let mut placeholders = self.placeholders.borrow_mut();
         for token in &added {
             placeholders.remove(token);
@@ -236,6 +245,8 @@ impl<'a> Formatter<'a> {
     /// The source reindented, recorded as unsupported because of `what` (see `take_unsupported`)
     pub fn unsupported(&self, first: &SyntaxToken, last: &SyntaxToken, what: String) -> Frag {
         let range = TextRange::new(first.text_range().start(), last.text_range().end());
+        let range = (self.reparse_origins.borrow().iter().rev())
+            .fold(range, |range, origin| origin.map_range(range));
         self.unsupported
             .borrow_mut()
             .push(Unsupported { range, what });
