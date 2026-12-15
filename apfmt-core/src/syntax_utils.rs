@@ -122,12 +122,32 @@ pub(crate) fn takes_loop_semicolon(
         && !is_kept()
 }
 
-/// A stray `;` in a block (`;;`), removed by `rewrite/empty_stmts.rs`
-pub(crate) fn is_stray_semicolon(token: &SyntaxToken) -> bool {
-    token.kind() == SyntaxKind::SEMICOLON
-        && token
-            .parent()
-            .is_some_and(|p| p.kind() == SyntaxKind::STMT_LIST)
+/// Removed by `rewrite/redundant_tokens.rs`: a stray `;` in a block (`;;`) or the `:` of an empty
+/// bound list (`trait A: {}`, `fn f<T:>()`); `where T:` and `C<f(..):>` keep it, as in rustfmt
+pub(crate) fn is_redundant_token(token: &SyntaxToken) -> bool {
+    let parent = token.parent().map(|p| p.kind());
+    match token.kind() {
+        SyntaxKind::SEMICOLON => parent == Some(SyntaxKind::STMT_LIST),
+        SyntaxKind::COLON => {
+            matches!(
+                parent,
+                Some(
+                    SyntaxKind::TRAIT
+                        | SyntaxKind::TYPE_PARAM
+                        | SyntaxKind::LIFETIME_PARAM
+                        | SyntaxKind::TYPE_ALIAS
+                )
+            ) && std::iter::successors(token.next_sibling_or_token(), |e| e.next_sibling_or_token())
+                .find(|e| is_code_kind(e.kind()))
+                .and_then(|e| e.into_node())
+                .is_some_and(|node| is_empty_type_bound_list(&node))
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn is_empty_type_bound_list(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::TYPE_BOUND_LIST && node.text().is_empty()
 }
 
 /// A `where` without predicates, not followed by a comment, removed by `rewrite/empty_where.rs`

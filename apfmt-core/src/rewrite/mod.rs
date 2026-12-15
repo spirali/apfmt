@@ -1,11 +1,11 @@
 //! Rewrites of the source before it is formatted: changes of the code beyond its layout, e.g. sorting
 //! imports and modules. The result is parsed again and formatted like any other source.
 
-mod empty_stmts;
 mod empty_where;
 mod groups;
 mod imports;
 mod modules;
+mod redundant_tokens;
 mod sort;
 
 use crate::config::Config;
@@ -19,11 +19,11 @@ pub(crate) fn rewrite_source(config: &Config, file: &SourceFile, source: &str) -
     }
     // A stray `;` between sorted items is dropped by the edit of their group (`use a; ; use b;`)
     let in_group = |range: &TextRange| edits.iter().any(|(r, _)| r.contains_range(*range));
-    let empty_stmts: Vec<_> = empty_stmts::empty_stmt_edits(file, source)
+    let redundant: Vec<_> = redundant_tokens::redundant_token_edits(file, source)
         .into_iter()
         .filter(|(range, _)| !in_group(range))
         .collect();
-    edits.extend(empty_stmts);
+    edits.extend(redundant);
     edits.extend(empty_where::empty_where_edits(file, source));
     apply_edits(source, edits)
 }

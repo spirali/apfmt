@@ -1,6 +1,6 @@
 fn k<T: ~const Clone>() {
     a
 }
-fn a<T:>() {
+fn a<T>() {
     b
 }

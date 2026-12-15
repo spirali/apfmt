@@ -1,8 +1,8 @@
 use crate::comments::{is_code_kind, is_comment_kind};
 use crate::syntax_utils::{
-    MacroArgs, MacroRule, Placeholders, Reparsed, is_brace_macro, is_empty_where_clause,
-    is_sortable_item, is_statements_placeholder, is_stray_semicolon, line_column,
-    macro_rules_rules, parse_macro_args, parse_transcriber, takes_loop_semicolon,
+    MacroArgs, MacroRule, Placeholders, Reparsed, is_brace_macro, is_empty_type_bound_list,
+    is_empty_where_clause, is_redundant_token, is_sortable_item, is_statements_placeholder,
+    line_column, macro_rules_rules, parse_macro_args, parse_transcriber, takes_loop_semicolon,
     trailing_expr_stmt, trailing_jump_stmt,
 };
 use ra_ap_syntax::ast::{self, HasAttrs, HasVisibility, Use, UseTree};
@@ -157,7 +157,9 @@ fn push_steps(
             {
                 transparent.push(node);
             }
-            WalkEvent::Enter(NodeOrToken::Node(node)) if is_empty_where_clause(&node) => {
+            WalkEvent::Enter(NodeOrToken::Node(node))
+                if is_empty_where_clause(&node) || is_empty_type_bound_list(&node) =>
+            {
                 transparent.push(node);
             }
             WalkEvent::Enter(NodeOrToken::Node(node))
@@ -415,7 +417,7 @@ fn is_compared_token(token: &SyntaxToken) -> bool {
     is_code_kind(token.kind())
         && !is_trailing_comma(token)
         && !is_leading_pipe(token)
-        && !is_stray_semicolon(token)
+        && !is_redundant_token(token)
 }
 
 fn is_leading_pipe(token: &SyntaxToken) -> bool {
@@ -501,6 +503,13 @@ mod tests {
     fn removed_empty_stmts_pass() {
         let input = "fn f() { ;; g();; /* a */ ; // b\n}";
         let output = "fn f() {\n    g(); /* a */ // b\n}";
+        assert!(check_result_test(input, output).is_ok());
+    }
+
+    #[test]
+    fn removed_empty_bounds_colon_passes() {
+        let input = "trait A: {}\nfn f<'a:, T: = u8>() where T: {}";
+        let output = "trait A {}\nfn f<'a, T = u8>()\nwhere\n    T:,\n{}";
         assert!(check_result_test(input, output).is_ok());
     }
 
