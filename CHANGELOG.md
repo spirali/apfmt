@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+### Changed
+
+- The `:` of an empty bound list is removed (`trait A: {}` → `trait A {}`, `fn f<'a:, T:>()` → `fn f<'a, T>()`, `type A: = u8;` → `type A = u8;`), as in rustfmt. `where T:` keeps it.
+
 ### Fixed
 
 - An array without a length (`[x;]`) no longer causes a panic: it is reported as a syntax error, and copied unchanged in a macro.
 - An unnamed enum variant no longer causes a panic.
+- An empty bound list after a trait or an associated type (`trait A: {}`, `type A:;`) no longer causes a panic.
+- Unsupported syntax in the arguments of a macro call (`println!(#[cfg(false)] "")`) no longer causes a panic, and is reported at its position in the file.
 
 ## 0.2.0 (2026-12-14)
 
