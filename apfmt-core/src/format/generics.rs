@@ -1,5 +1,6 @@
 //! Generic parameters, trait bounds and `where` clauses
 
+use super::attr::format_with_attrs;
 use super::expr::format_expr;
 use super::path::format_name_ref;
 use super::ty::format_type;
@@ -47,11 +48,11 @@ pub(super) fn format_for_binder(fmt: &Formatter, binder: ForBinder) -> Frag {
 }
 
 fn format_generic_param(fmt: &Formatter, param: GenericParam) -> Frag {
-    match param {
+    format_with_attrs(fmt, &param, true, || match param.clone() {
         GenericParam::TypeParam(param) => format_type_param(fmt, param),
         GenericParam::LifetimeParam(param) => format_lifetime_param(fmt, param),
         GenericParam::ConstParam(param) => format_const_param(fmt, param),
-    }
+    })
 }
 
 /// `T`, `T: Bound` or `T: Bound = Default`

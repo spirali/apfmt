@@ -4,7 +4,7 @@
 use crate::comments::{
     comments_ending_line_end, count_newlines, is_code_kind, is_comment_kind, tokens_between,
 };
-use crate::syntax_utils::{is_skipped, is_sortable_item};
+use crate::syntax_utils::{is_skipped, is_sortable_item, next_token};
 use ra_ap_syntax::ast::HasAttrs;
 use ra_ap_syntax::{AstNode, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
 
@@ -52,7 +52,7 @@ fn is_in_doc_comment(token: &SyntaxToken) -> bool {
 
 /// Its first doc comment, attribute or code token; plain comments in front of them stay
 pub(super) fn item_start(item: &impl AstNode) -> SyntaxToken {
-    std::iter::successors(item.syntax().first_token(), |t| t.next_token())
+    std::iter::successors(item.syntax().first_token(), next_token)
         .find(|t| is_code_kind(t.kind()) || is_in_doc_comment(t))
         .unwrap()
 }
@@ -63,8 +63,8 @@ fn is_same_group(prev: &impl AstNode, next: &impl AstNode) -> bool {
     let start = item_start(next);
     let mut newlines = 0;
     let mut comments = false;
-    for t in std::iter::successors(semicolon(prev).next_token(), |t| t.next_token())
-        .take_while(|t| *t != start)
+    for t in
+        std::iter::successors(next_token(&semicolon(prev)), next_token).take_while(|t| *t != start)
     {
         if is_comment_kind(t.kind()) {
             comments = true;

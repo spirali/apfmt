@@ -12,6 +12,8 @@
 - An unnamed enum variant no longer causes a panic.
 - An empty bound list after a trait or an associated type (`trait A: {}`, `type A:;`) no longer causes a panic.
 - Unsupported syntax in the arguments of a macro call (`println!(#[cfg(false)] "")`) no longer causes a panic, and is reported at its position in the file.
+- Attributes on generic parameters (`fn f<#[cfg(x)] T>`, `for<#[cfg(x)] 'a>`) are no longer dropped.
+- The blank line after an empty bound before `;` (`where u8:;`) is no longer dropped.
 
 ## 0.2.0 (2026-12-14)
 

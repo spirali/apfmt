@@ -7,6 +7,7 @@ use crate::comments::{
 use crate::doc::WeakPreference;
 use crate::formatter::Edge::{BraceClose, BraceOpen, Close, Comma, Open, Word};
 use crate::formatter::{Builder, Edge, Formatter, Frag};
+use crate::syntax_utils::{next_token, prev_token};
 use crate::utils::{text_width, with_is_last};
 use ra_ap_syntax::ast::TokenTree;
 use ra_ap_syntax::{AstNode, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken, T};
@@ -501,7 +502,7 @@ impl Delimiters {
 
     /// `()`, `{}`, or only comments between the delimiters
     pub fn format_empty(&self, fmt: &Formatter) -> Frag {
-        let inside = || trivia_from(self.open.next_token());
+        let inside = || trivia_from(next_token(&self.open));
         if !inside().any(|t| is_comment_kind(t.kind())) {
             return self.wrap_body(fmt, Frag::empty());
         }
@@ -585,7 +586,7 @@ impl Delimiters {
     }
 
     fn has_line_comment_before_close(&self) -> bool {
-        std::iter::successors(self.close.prev_token(), |t| t.prev_token())
+        std::iter::successors(prev_token(&self.close), prev_token)
             .take_while(|t| !is_code_kind(t.kind()) || t.kind() == SyntaxKind::COMMA)
             .any(|t| is_line_comment(&t))
     }

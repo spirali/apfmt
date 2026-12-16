@@ -8,6 +8,7 @@ use crate::comments::{
 };
 use crate::doc::{COMMA_DOC, DocId, NEWLINE_DOC, SEMICOLON_DOC};
 use crate::formatter::Edge::{Break, Comma, Nothing, Word};
+use crate::syntax_utils::{next_token, prev_token};
 use ra_ap_syntax::{SyntaxKind, SyntaxToken};
 
 fn separator_doc(kind: SyntaxKind) -> DocId {
@@ -41,14 +42,14 @@ pub(super) fn trim_comment_line(line: &str, doc: bool) -> &str {
 
 fn source_column(token: &SyntaxToken) -> usize {
     let mut col = 0;
-    let mut element = token.prev_token();
+    let mut element = prev_token(token);
     while let Some(token) = element {
         let text = token.text();
         if let Some(pos) = text.rfind('\n') {
             return col + unicode_width::UnicodeWidthStr::width(&text[pos + 1..]);
         }
         col += unicode_width::UnicodeWidthStr::width(text);
-        element = token.prev_token();
+        element = prev_token(&token);
     }
     col
 }
@@ -188,7 +189,7 @@ impl<'a> Builder<'a> {
         // Comments in front of the separator are moved behind it
         let mut before_separator = separator
             .is_some_and(|kind| next_code_token(&cursor).is_some_and(|t| t.kind() == kind));
-        let mut element = cursor.next_token();
+        let mut element = next_token(&cursor);
         while cursor != end
             && let Some(token) = element
         {
@@ -225,7 +226,7 @@ impl<'a> Builder<'a> {
             if token == end {
                 break;
             }
-            element = token.next_token();
+            element = next_token(&token);
         }
         self.frag.cursor = Some(end);
         pushed
@@ -302,8 +303,7 @@ impl<'a> Builder<'a> {
             return;
         };
         if is_comment_kind(cursor.kind())
-            && cursor
-                .next_token()
+            && next_token(cursor)
                 .is_some_and(|t| t.kind() == SyntaxKind::WHITESPACE && count_newlines(&t) > 0)
         {
             self.push_line_break_if(NEWLINE_DOC, |end| end != Nothing);

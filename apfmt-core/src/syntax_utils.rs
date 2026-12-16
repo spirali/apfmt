@@ -9,6 +9,39 @@ use ra_ap_syntax::{
     SyntaxToken, T, TextRange, TextSize,
 };
 
+/// As `SyntaxToken::next_token`, which stops at an empty node (`u8:` has an empty bound list)
+pub(crate) fn next_token(token: &SyntaxToken) -> Option<SyntaxToken> {
+    adjacent_token(token, |e| e.next_sibling_or_token(), |n| n.first_token())
+}
+
+/// As `SyntaxToken::prev_token`, which stops at an empty node
+pub(crate) fn prev_token(token: &SyntaxToken) -> Option<SyntaxToken> {
+    adjacent_token(token, |e| e.prev_sibling_or_token(), |n| n.last_token())
+}
+
+fn adjacent_token(
+    token: &SyntaxToken,
+    sibling: impl Fn(&SyntaxElement) -> Option<SyntaxElement>,
+    edge_token: impl Fn(&SyntaxNode) -> Option<SyntaxToken>,
+) -> Option<SyntaxToken> {
+    let mut element = SyntaxElement::Token(token.clone());
+    loop {
+        element = sibling(&element).or_else(|| {
+            element
+                .ancestors()
+                .find_map(|node| sibling(&SyntaxElement::Node(node)))
+        })?;
+        match &element {
+            NodeOrToken::Token(token) => return Some(token.clone()),
+            NodeOrToken::Node(node) => {
+                if let Some(token) = edge_token(node) {
+                    return Some(token);
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn has_attrs(node: &impl HasAttrs) -> bool {
     node.attrs().next().is_some()
 }
@@ -479,14 +512,14 @@ fn changes_punct_spacing(node: &SyntaxNode) -> bool {
     tokens
         .filter(|t| is_punct(t) && t.kind() != T![?])
         .any(|first| {
-            let Some(next) = first.next_token() else {
+            let Some(next) = next_token(&first) else {
                 return false;
             };
             let joined = next.kind() != SyntaxKind::WHITESPACE;
             let second = if joined {
                 Some(next)
             } else {
-                next.next_token()
+                next_token(&next)
             };
             second.is_some_and(|second| {
                 is_punct(&second)
@@ -682,7 +715,7 @@ pub(crate) fn macro_rules_rules(tree: &ast::TokenTree) -> Option<Vec<MacroRule>>
         let eq = elements.next()?.into_token()?;
         let gt = elements.next()?.into_token()?;
         if eq.kind() != SyntaxKind::EQ
-            || eq.next_token().as_ref() != Some(&gt)
+            || next_token(&eq).as_ref() != Some(&gt)
             || gt.kind() != SyntaxKind::R_ANGLE
         {
             return None;

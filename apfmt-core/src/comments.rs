@@ -1,6 +1,7 @@
 //! Facts about comments and trivia in the source: token queries (what follows a token, where a
 //! comment is); placing and normalizing comments in the output is `formatter/trivia.rs`
 
+use crate::syntax_utils::{next_token, prev_token};
 use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode, SyntaxToken, ast};
 
 /// `//`, `/* */` or a doc comment; the parser puts a doc comment in a `DOC_COMMENT` node, for apfmt
@@ -36,7 +37,7 @@ pub(crate) fn is_code_kind(kind: SyntaxKind) -> bool {
 
 /// Starting at `token` (inclusive), up to the first code token
 pub(crate) fn trivia_from(token: Option<SyntaxToken>) -> impl Iterator<Item = SyntaxToken> {
-    std::iter::successors(token, |t| t.next_token()).take_while(|t| !is_code_kind(t.kind()))
+    std::iter::successors(token, next_token).take_while(|t| !is_code_kind(t.kind()))
 }
 
 /// Both included
@@ -46,7 +47,7 @@ pub(crate) fn tokens_between(
 ) -> impl Iterator<Item = SyntaxToken> {
     let last = last.clone();
     std::iter::successors(Some(first.clone()), move |t| {
-        (*t != last).then(|| t.next_token()).flatten()
+        (*t != last).then(|| next_token(t)).flatten()
     })
 }
 
@@ -56,7 +57,7 @@ pub(crate) fn count_newlines(token: &SyntaxToken) -> u32 {
 
 /// The newlines in the whitespace right after `token`
 pub(crate) fn newlines_after(token: &SyntaxToken) -> u32 {
-    trivia_from(token.next_token())
+    trivia_from(next_token(token))
         .take_while(|t| t.kind() == SyntaxKind::WHITESPACE)
         .map(|t| count_newlines(&t))
         .sum()
@@ -64,7 +65,7 @@ pub(crate) fn newlines_after(token: &SyntaxToken) -> u32 {
 
 /// A comment between `token` and the next code
 pub(crate) fn comment_follows(token: &SyntaxToken) -> bool {
-    trivia_from(token.next_token()).any(|t| is_comment_kind(t.kind()))
+    trivia_from(next_token(token)).any(|t| is_comment_kind(t.kind()))
 }
 
 /// At the start of a line (after block comments only) or after an opening delimiter, followed by
@@ -73,13 +74,13 @@ pub(crate) fn is_leading_block_comment(token: &SyntaxToken) -> bool {
     let has_newline = |t: Option<SyntaxToken>| {
         t.is_some_and(|t| t.kind() == SyntaxKind::WHITESPACE && count_newlines(&t) > 0)
     };
-    let line_start = std::iter::successors(token.prev_token(), |t| t.prev_token())
+    let line_start = std::iter::successors(prev_token(token), prev_token)
         .find(|t| match t.kind() {
             SyntaxKind::WHITESPACE => count_newlines(t) > 0,
             kind => !is_comment_kind(kind) || is_line_comment(t),
         })
         .is_none_or(|t| has_newline(Some(t)));
-    let after_opener = std::iter::successors(token.prev_token(), |t| t.prev_token())
+    let after_opener = std::iter::successors(prev_token(token), prev_token)
         .find(|t| is_code_kind(t.kind()))
         .is_some_and(|t| {
             matches!(
@@ -90,13 +91,13 @@ pub(crate) fn is_leading_block_comment(token: &SyntaxToken) -> bool {
     is_comment_kind(token.kind())
         && token.text().starts_with("/*")
         && (line_start || after_opener)
-        && !has_newline(token.next_token())
+        && !has_newline(next_token(token))
 }
 
 /// No code follows on the same line after the separator `kind` (if given)
 pub(crate) fn rest_of_line_is_comments(token: &SyntaxToken, separator: Option<SyntaxKind>) -> bool {
     let mut seen_separator = separator.is_none();
-    let mut element = token.next_token();
+    let mut element = next_token(token);
     while let Some(t) = element {
         match t.kind() {
             SyntaxKind::WHITESPACE if seen_separator && count_newlines(&t) > 0 => return true,
@@ -107,13 +108,13 @@ pub(crate) fn rest_of_line_is_comments(token: &SyntaxToken, separator: Option<Sy
             // Without the separator, the code is the end of the list, e.g. `)`
             _ => return !seen_separator,
         }
-        element = t.next_token();
+        element = next_token(&t);
     }
     true
 }
 
 pub(crate) fn line_ends_after(token: &SyntaxToken, separator: Option<SyntaxKind>) -> bool {
-    std::iter::successors(token.next_token(), |t| t.next_token())
+    std::iter::successors(next_token(token), next_token)
         .find(|t| match t.kind() {
             _ if is_outer_doc_comment(t) => true,
             kind if is_comment_kind(kind) => false,
@@ -126,15 +127,13 @@ pub(crate) fn line_ends_after(token: &SyntaxToken, separator: Option<SyntaxKind>
 /// The first comment on a later line than `token`, before the next code token. Consecutive
 /// whitespace is a single token, so the token after the first line break is the comment or code.
 pub(crate) fn first_own_line_comment(token: &SyntaxToken) -> Option<SyntaxToken> {
-    let line_break = trivia_from(token.next_token()).find(|t| {
+    let line_break = trivia_from(next_token(token)).find(|t| {
         (t.kind() == SyntaxKind::WHITESPACE && t.text().contains('\n')) || is_outer_doc_comment(t)
     })?;
     if is_outer_doc_comment(&line_break) {
         return Some(line_break);
     }
-    line_break
-        .next_token()
-        .filter(|t| is_comment_kind(t.kind()))
+    next_token(&line_break).filter(|t| is_comment_kind(t.kind()))
 }
 
 pub(crate) fn own_line_comment_follows(token: &SyntaxToken) -> bool {
@@ -143,7 +142,7 @@ pub(crate) fn own_line_comment_follows(token: &SyntaxToken) -> bool {
 
 /// An own-line comment, or a line comment ending the line of `token`
 pub(crate) fn comments_break_line_after(token: &SyntaxToken) -> bool {
-    trivia_from(token.next_token()).any(|t| is_line_comment(&t)) || own_line_comment_follows(token)
+    trivia_from(next_token(token)).any(|t| is_line_comment(&t)) || own_line_comment_follows(token)
 }
 
 pub(crate) fn has_comments(node: &SyntaxNode) -> bool {
@@ -168,7 +167,7 @@ pub(crate) fn first_code_token(node: &SyntaxNode) -> SyntaxToken {
     let first = node.first_token().unwrap();
     trivia_from(Some(first.clone()))
         .last()
-        .map_or(Some(first), |t| t.next_token())
+        .map_or(Some(first), |t| next_token(&t))
         .unwrap()
 }
 
@@ -176,7 +175,7 @@ pub(crate) fn first_code_token(node: &SyntaxNode) -> SyntaxToken {
 pub(crate) fn line_indentation(token: &SyntaxToken) -> String {
     let leading_whitespace = |text: &str| text[..text.len() - text.trim_start().len()].to_string();
     let mut line_start = None;
-    for t in std::iter::successors(token.prev_token(), |t| t.prev_token()) {
+    for t in std::iter::successors(prev_token(token), prev_token) {
         if let Some(pos) = t.text().rfind('\n') {
             return leading_whitespace(&t.text()[pos + 1..]);
         }
@@ -193,17 +192,17 @@ pub(crate) fn comments_at_closing_indentation(close: &SyntaxToken) -> bool {
 }
 
 pub(crate) fn next_code_token(token: &SyntaxToken) -> Option<SyntaxToken> {
-    std::iter::successors(token.next_token(), |t| t.next_token()).find(|t| is_code_kind(t.kind()))
+    std::iter::successors(next_token(token), next_token).find(|t| is_code_kind(t.kind()))
 }
 
 pub(crate) fn prev_code_token(token: &SyntaxToken) -> Option<SyntaxToken> {
-    std::iter::successors(token.prev_token(), |t| t.prev_token()).find(|t| is_code_kind(t.kind()))
+    std::iter::successors(prev_token(token), prev_token).find(|t| is_code_kind(t.kind()))
 }
 
 /// Only spaces between it and the code token before it
 pub(crate) fn starts_on_line_of_previous_token(token: &SyntaxToken) -> bool {
     let previous = prev_code_token(token);
-    trivia_from(previous.and_then(|t| t.next_token()))
+    trivia_from(previous.and_then(|t| next_token(&t)))
         .all(|t| t.kind() == SyntaxKind::WHITESPACE && !t.text().contains('\n'))
 }
 
@@ -228,10 +227,10 @@ pub(crate) fn trivia_end(
     // The separator is taken only as the first code token after `token`
     let mut separator = separator;
     let mut separator_follows = None;
-    let first = token.next_token();
+    let first = next_token(token);
     let mut end = token.clone();
     let mut newlines = 0;
-    for t in std::iter::successors(first, |t| t.next_token()) {
+    for t in std::iter::successors(first, next_token) {
         match t.kind() {
             SyntaxKind::WHITESPACE => newlines += count_newlines(&t),
             kind if is_comment_kind(kind) => {

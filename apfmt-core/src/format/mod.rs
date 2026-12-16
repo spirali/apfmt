@@ -23,6 +23,7 @@ use crate::comments::{
 };
 use crate::formatter::Edge::Word;
 use crate::formatter::{Builder, Formatter, Frag};
+use crate::syntax_utils::next_token;
 use ra_ap_syntax::ast::{HasAttrs, HasModuleItem};
 use ra_ap_syntax::{AstNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -34,7 +35,7 @@ pub(crate) fn format_source_file(fmt: &Formatter, node: &SourceFile, mut emit: i
     if let Some(shebang) = first.clone().filter(|t| t.kind() == SyntaxKind::SHEBANG) {
         // The token includes the line break
         builder.push(fmt.text(shebang.text().trim_end(), Word));
-        first = shebang.next_token();
+        first = next_token(&shebang);
         // Pushed without a cursor, so the blank line after it is kept here
         let newlines = count_newlines(&shebang) + newlines_after(&shebang);
         let more = comment_follows(&shebang) || next_code_token(&shebang).is_some();
