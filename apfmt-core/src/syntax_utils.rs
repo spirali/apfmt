@@ -221,11 +221,29 @@ pub(crate) fn is_empty_where_clause(node: &SyntaxNode) -> bool {
 }
 
 /// Tokens of a reparsed tree written as other text: in a `macro_rules!` transcriber, `_x` for `$x`
-pub(crate) type Placeholders = FxHashMap<SyntaxToken, String>;
+pub(crate) type Placeholders = FxHashMap<SyntaxToken, Placeholder>;
+
+#[derive(Clone)]
+pub(crate) struct Placeholder {
+    /// The text it stands for (`$x`)
+    pub source: String,
+    /// A repetition, `$x:stmt`, `$x:item`, `$x:tt` or an undeclared `$x`: not always an expression
+    /// (`;`), so a block around it keeps its braces
+    pub may_be_statement: bool,
+}
+
+impl Placeholder {
+    fn expression(source: String) -> Self {
+        Placeholder {
+            source,
+            may_be_statement: false,
+        }
+    }
+}
 
 pub(crate) struct Reparsed<N> {
     pub node: N,
-    pub placeholders: Vec<(SyntaxToken, String)>,
+    pub placeholders: Vec<(SyntaxToken, Placeholder)>,
     pub origin: ReparseOrigin,
 }
 
@@ -336,13 +354,14 @@ fn parse_cfg_arms(
                 if usize::from(range.len()) != placeholder.len() {
                     first_shift.get_or_insert(text.len());
                 }
-                substituted.push((text.len(), placeholder.len(), predicate.clone()));
+                let predicate = Placeholder::expression(predicate.clone());
+                substituted.push((text.len(), placeholder.len(), predicate));
                 text.push_str(placeholder);
             }
             continue;
         }
-        if let Some(source) = placeholders.get(&token) {
-            substituted.push((text.len(), token.text().len(), source.clone()));
+        if let Some(placeholder) = placeholders.get(&token) {
+            substituted.push((text.len(), token.text().len(), placeholder.clone()));
         }
         text.push_str(token.text());
     }
@@ -415,7 +434,11 @@ fn cfg_predicate_text(
         if token.kind() == T![')'] && texts.last() == Some(&",") {
             texts.pop();
         }
-        texts.push(placeholders.get(token).map_or(token.text(), String::as_str));
+        texts.push(
+            placeholders
+                .get(token)
+                .map_or(token.text(), |p| p.source.as_str()),
+        );
     }
     Some(texts.join(" "))
 }
@@ -434,15 +457,17 @@ pub(crate) fn parse_cfg_predicate(text: &str, edition: Edition) -> Option<ast::C
 /// Of a repetition, a statement or an item, which may not stand for an expression
 const STATEMENTS_PLACEHOLDER: &str = "__apfmt_statements";
 
-/// `$($x)*` or `$x:stmt` as an expression: a block around it keeps its braces
-pub(crate) fn is_statements_placeholder(expr: &ast::Expr) -> bool {
-    expr.syntax().text() == STATEMENTS_PLACEHOLDER
+/// A metavariable that may not stand for an expression (`Placeholder::may_be_statement`)
+pub(crate) fn may_be_statement(expr: &ast::Expr, placeholders: &Placeholders) -> bool {
+    let first = first_token(expr.syntax());
+    first == last_token(expr.syntax())
+        && first.is_some_and(|token| placeholders.get(&token).is_some_and(|p| p.may_be_statement))
 }
 
 struct SubstitutedText {
     text: String,
     /// The offset and length of each placeholder in `text`, with the text it stands for
-    placeholders: Vec<(usize, usize, String)>,
+    placeholders: Vec<(usize, usize, Placeholder)>,
     /// The offset of the first placeholder whose length differs from the source it replaces
     first_shift: Option<usize>,
 }
@@ -475,6 +500,10 @@ fn substituted_text(
                 if source.len() != placeholder.len() {
                     first_shift.get_or_insert(text.len());
                 }
+                let source = Placeholder {
+                    source,
+                    may_be_statement: true,
+                };
                 substituted.push((text.len(), placeholder.len(), source));
                 text.push_str(placeholder);
                 i = end + 1;
@@ -482,7 +511,8 @@ fn substituted_text(
             }
             let name = Some(next).filter(|n| n.kind().is_any_identifier())?;
             i += 1;
-            let placeholder = match specifiers.get(name.text()).map(String::as_str) {
+            let specifier = specifiers.get(name.text()).map(String::as_str);
+            let placeholder = match specifier {
                 Some("lifetime") => format!("'{}", name.text()),
                 Some("vis") => "pub".to_string(),
                 Some("stmt" | "item") => STATEMENTS_PLACEHOLDER.to_string(),
@@ -492,12 +522,16 @@ fn substituted_text(
             if source.len() != placeholder.len() {
                 first_shift.get_or_insert(text.len());
             }
+            let source = Placeholder {
+                source,
+                may_be_statement: matches!(specifier, None | Some("stmt" | "item" | "tt")),
+            };
             substituted.push((text.len(), placeholder.len(), source));
             text.push_str(&placeholder);
             continue;
         }
-        if let Some(source) = placeholders.get(token) {
-            substituted.push((text.len(), token.text().len(), source.clone()));
+        if let Some(placeholder) = placeholders.get(token) {
+            substituted.push((text.len(), token.text().len(), placeholder.clone()));
         }
         text.push_str(token.text());
     }

@@ -155,7 +155,7 @@ impl<'a> Formatter<'a> {
 
     fn token_text<'t>(&self, token: &'t SyntaxToken) -> Cow<'t, str> {
         match self.placeholders.borrow().get(token) {
-            Some(text) => Cow::Owned(text.clone()),
+            Some(placeholder) => Cow::Owned(placeholder.source.clone()),
             None => Cow::Borrowed(token.text()),
         }
     }
@@ -167,13 +167,13 @@ impl<'a> Formatter<'a> {
     /// The placeholder of a repetition of `macro_rules!`, `$( ... ) sep? op`, which may end with
     /// its own separator or expand to nothing
     pub fn is_repetition_placeholder(&self, token: &SyntaxToken) -> bool {
-        (self.placeholders.borrow().get(token)).is_some_and(|text| text.starts_with("$("))
+        (self.placeholders.borrow().get(token)).is_some_and(|p| p.source.starts_with("$("))
     }
 
     fn token_node(&self, token: SyntaxToken) -> DocId {
         let placeholders = self.placeholders.borrow();
         match placeholders.get(&token) {
-            Some(text) => self.text_node(text.as_str()),
+            Some(placeholder) => self.text_node(placeholder.source.as_str()),
             None => self.make_node(DocNode::Token(token)),
         }
     }

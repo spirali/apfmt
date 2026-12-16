@@ -11,7 +11,7 @@ use super::item::closure_header_layouts;
 use super::ty::format_ret_type;
 use crate::format::common::push_modifiers;
 use crate::formatter::{Builder, Formatter, Frag};
-use crate::syntax_utils::{has_attrs, is_statements_placeholder};
+use crate::syntax_utils::{has_attrs, may_be_statement};
 use ra_ap_syntax::AstNode;
 use ra_ap_syntax::ast::{BlockExpr, ClosureExpr, Expr};
 
@@ -27,7 +27,7 @@ enum ClosureBody {
     Expr(Expr),
 }
 
-fn closure_body(expr: &ClosureExpr) -> ClosureBody {
+fn closure_body(fmt: &Formatter, expr: &ClosureExpr) -> ClosureBody {
     let body = expr.body().unwrap();
     let Expr::BlockExpr(block) = body else {
         return ClosureBody::Expr(body);
@@ -37,7 +37,9 @@ fn closure_body(expr: &ClosureExpr) -> ClosureBody {
     }
     let blocks = NestedPlainBlocks::of(block.clone());
     match single_line_block_expr(&blocks.inner) {
-        Some(inner) if !is_statements_placeholder(&inner) => ClosureBody::InBraces(blocks, inner),
+        Some(inner) if !may_be_statement(&inner, &fmt.placeholders()) => {
+            ClosureBody::InBraces(blocks, inner)
+        }
         _ if blocks.inner != block => ClosureBody::InnerBlock(blocks),
         _ => ClosureBody::Block(block),
     }
@@ -114,7 +116,7 @@ fn closure_body_layouts(
         return (body.clone(), Some(body));
     }
     let unbraced = |inner: Frag, may_break: bool| if may_break { inner } else { fmt.flat(inner) };
-    match closure_body(expr) {
+    match closure_body(fmt, expr) {
         ClosureBody::Block(block) => {
             let block = format_block_or_inline(fmt, block);
             (block.clone(), Some(block))

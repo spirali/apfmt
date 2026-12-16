@@ -1,8 +1,8 @@
 use crate::comments::{is_code_kind, is_comment_kind};
 use crate::syntax_utils::{
     MacroArgs, MacroRule, Placeholders, Reparsed, is_brace_macro, is_empty_type_bound_list,
-    is_empty_where_clause, is_redundant_token, is_sortable_item, is_statements_placeholder,
-    line_column, macro_rules_rules, parse_macro_args, parse_transcriber, takes_loop_semicolon,
+    is_empty_where_clause, is_redundant_token, is_sortable_item, line_column, macro_rules_rules,
+    may_be_statement, parse_macro_args, parse_transcriber, takes_loop_semicolon,
     trailing_expr_stmt, trailing_jump_stmt,
 };
 use crate::syntax_utils::{first_token, last_token};
@@ -69,13 +69,15 @@ pub(crate) fn check_result(
 
 /// A block of a closure or match arm body holding just an expression (`|x| { x }`, also nested):
 /// the formatter removes or adds its braces, so it is compared as if it had none
-fn is_optional_block(node: &SyntaxNode) -> bool {
+fn is_optional_block(node: &SyntaxNode, placeholders: &Placeholders) -> bool {
     if node.kind() != SyntaxKind::BLOCK_EXPR {
         return false;
     }
     let optional_position = node.parent().is_some_and(|p| match p.kind() {
         SyntaxKind::CLOSURE_EXPR | SyntaxKind::MATCH_ARM => true,
-        SyntaxKind::STMT_LIST => p.parent().is_some_and(|b| is_optional_block(&b)),
+        SyntaxKind::STMT_LIST => p
+            .parent()
+            .is_some_and(|b| is_optional_block(&b, placeholders)),
         _ => false,
     });
     if !optional_position {
@@ -92,7 +94,7 @@ fn is_optional_block(node: &SyntaxNode) -> bool {
         && stmt_list.children().count() == 1
         && stmt_list.children().all(|c| {
             ast::Expr::cast(c.clone())
-                .is_some_and(|e| !is_brace_macro(&e) && !is_statements_placeholder(&e))
+                .is_some_and(|e| !is_brace_macro(&e) && !may_be_statement(&e, placeholders))
                 || is_trailing_jump_stmt(&c)
         })
 }
@@ -146,7 +148,7 @@ fn push_steps(
                     ))
                 }
             }
-            WalkEvent::Enter(NodeOrToken::Node(node)) if is_optional_block(&node) => {
+            WalkEvent::Enter(NodeOrToken::Node(node)) if is_optional_block(&node, placeholders) => {
                 transparent.push(node.first_child().unwrap());
                 transparent.push(node);
             }
@@ -221,7 +223,7 @@ fn token_step(
 ) -> (Step, TextSize) {
     // A shebang includes its line break, which is layout
     let text = match placeholders.get(token) {
-        Some(source) => source.clone(),
+        Some(placeholder) => placeholder.source.clone(),
         None => token.text().trim_end().to_string(),
     };
     let step = Step::Token(token.kind(), text);

@@ -14,6 +14,7 @@
 - Unsupported syntax in the arguments of a macro call (`println!(#[cfg(false)] "")`) no longer causes a panic, and is reported at its position in the file.
 - Attributes on generic parameters (`fn f<#[cfg(x)] T>`, `for<#[cfg(x)] 'a>`) are no longer dropped.
 - The blank line after an empty bound before `;` (`where u8:;`) is no longer dropped.
+- In `macro_rules!`, the braces around a token tree or an undeclared metavariable (`{ $t }` with `$t:tt`) are no longer removed from match arms and closure bodies: `$t` may be `;`, and the macro would no longer compile.
 
 ## 0.2.0 (2026-12-14)
 

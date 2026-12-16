@@ -17,7 +17,7 @@ use crate::formatter::Edge::{Operator, Word};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::head::{HeadLayouts, pattern_head};
 use crate::layout::list::{Delimiters, Overflow};
-use crate::syntax_utils::{has_attrs, is_statements_placeholder};
+use crate::syntax_utils::{has_attrs, may_be_statement};
 use ra_ap_syntax::ast::{
     Expr, ForExpr, HasAttrs, HasLoopBody, LoopExpr, MatchArm, MatchArmList, MatchExpr, Pat,
     WhileExpr,
@@ -173,7 +173,8 @@ fn arm_body_layouts(fmt: &Formatter, body: Expr) -> ArmBodyLayouts {
             let blocks = NestedPlainBlocks::of(block);
             match single_line_block_expr(&blocks.inner) {
                 Some(expr)
-                    if !matches!(expr, Expr::MacroExpr(_)) && !is_statements_placeholder(&expr) =>
+                    if !matches!(expr, Expr::MacroExpr(_))
+                        && !may_be_statement(&expr, &fmt.placeholders()) =>
                 {
                     (expr, Some(blocks))
                 }

@@ -75,7 +75,7 @@ fn format_token_tree(fmt: &Formatter, call: &MacroCall) -> Frag {
 fn cfg_arm_predicate_layouts(fmt: &Formatter, pat: Pat) -> HeadLayouts {
     let token = first_token(pat.syntax()).unwrap();
     let predicate = (fmt.placeholders().get(&token))
-        .and_then(|text| parse_cfg_predicate(text, fmt.config().edition));
+        .and_then(|p| parse_cfg_predicate(&p.source, fmt.config().edition));
     match predicate {
         Some(predicate) => {
             let frag = format_cfg_predicate(fmt, predicate).with_cursor(token);
