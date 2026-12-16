@@ -430,6 +430,11 @@ fn format_record_field_body(fmt: &Formatter, field: &RecordField) -> Frag {
     builder.push_token(field.colon_token().unwrap(), Comma);
     let ty = format_type(fmt, field.ty().unwrap());
     builder.push(fmt.same_or_indented_line(ty, NextLine::InOrder));
+    if let Some(eq_token) = field.eq_token() {
+        builder.push_token(eq_token, Operator);
+        let expr = field.default_val().unwrap().expr().unwrap();
+        builder.push(fmt.same_or_indented_line(format_expr(fmt, expr), NextLine::InOrder));
+    }
     builder.into_frag()
 }
 

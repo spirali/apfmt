@@ -15,9 +15,9 @@ pub enum Edge {
     Close,      // ) ] }
     BraceOpen,  // { of a block or struct literal
     BraceClose, // } of a block or struct literal
-    Comma,      // , ;
+    Comma,      // , ; :
     Tight,      // . :: ! & * # — no space around
-    Operator,   // + == => : ->
+    Operator,   // + == => ->
     Comment,    // start of a comment
     Break,
     /// After a mandatory line break: no space in front, and a line comment needs no line break of
