@@ -24,6 +24,7 @@ use crate::comments::{
 use crate::formatter::Edge::Word;
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::syntax_utils::next_token;
+use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{HasAttrs, HasModuleItem};
 use ra_ap_syntax::{AstNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -31,7 +32,7 @@ use ra_ap_syntax::{AstNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, Syn
 /// render it and clear the arena
 pub(crate) fn format_source_file(fmt: &Formatter, node: &SourceFile, mut emit: impl FnMut(Frag)) {
     let mut builder = Builder::new(fmt);
-    let mut first = node.syntax().first_token();
+    let mut first = first_token(node.syntax());
     if let Some(shebang) = first.clone().filter(|t| t.kind() == SyntaxKind::SHEBANG) {
         // The token includes the line break
         builder.push(fmt.text(shebang.text().trim_end(), Word));
@@ -72,14 +73,14 @@ fn first_token_after_attrs(node: &SyntaxNode) -> SyntaxToken {
         .find(|e| is_code_kind(e.kind()) && e.kind() != SyntaxKind::ATTR)
         .and_then(|e| match e {
             NodeOrToken::Token(token) => Some(token),
-            NodeOrToken::Node(node) => node.first_token(),
+            NodeOrToken::Node(node) => first_token(&node),
         })
         .unwrap()
 }
 
 /// Copied from the source, reindented, without the leading comments and attributes
 pub(super) fn format_reindented(fmt: &Formatter, node: &SyntaxNode) -> Frag {
-    let (first, last) = (first_token_after_attrs(node), node.last_token().unwrap());
+    let (first, last) = (first_token_after_attrs(node), last_token(node).unwrap());
     fmt.reindented_range(&first, &last, Word, Word)
 }
 
@@ -90,7 +91,7 @@ pub(super) fn format_unsupported(
     what: impl Into<String>,
 ) -> Frag {
     let first = first_token_after_attrs(node);
-    fmt.unsupported(&first, &node.last_token().unwrap(), what.into())
+    fmt.unsupported(&first, &last_token(node).unwrap(), what.into())
 }
 
 /// With the attributes of `node`, which are lost otherwise
@@ -101,7 +102,7 @@ pub(super) fn format_unsupported_with_attrs(
 ) -> Frag {
     fmt.unsupported(
         &first_code_token(node),
-        &node.last_token().unwrap(),
+        &last_token(node).unwrap(),
         what.into(),
     )
 }

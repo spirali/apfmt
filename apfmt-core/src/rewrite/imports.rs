@@ -10,6 +10,7 @@ use crate::comments::{
     post_comments_end, trivia_end,
 };
 use crate::layout::list::list_items_cast;
+use crate::syntax_utils::last_token;
 use crate::syntax_utils::{has_attrs, has_rustfmt_skip};
 use ra_ap_syntax::ast::{HasName, Path, Use, UseTree, UseTreeList};
 use ra_ap_syntax::{AstNode, SourceFile, SyntaxKind, TextRange, TextSize};
@@ -176,7 +177,7 @@ fn sorted_list(source: &str, list: &UseTreeList) -> (Vec<UseKey>, String) {
     let mut line_comment = is_line_comment(&before);
     for item in list_items_cast(list.syntax(), |t: UseTree| t) {
         let tree = item.frag;
-        let end = post_comments_end(&tree.syntax().last_token().unwrap(), SyntaxKind::COMMA);
+        let end = post_comments_end(&last_token(tree.syntax()).unwrap(), SyntaxKind::COMMA);
         let start = std::mem::replace(&mut before, end.clone())
             .text_range()
             .end();

@@ -24,6 +24,7 @@ use crate::layout::list::{
     delimited_list, flat_layout, hug_last_item, list_items, list_items_cast,
 };
 use crate::syntax_utils::has_attrs;
+use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{
     Abi, AssocItemList, Const, Enum, Expr, ExternBlock, FieldList, Fn as AstFn, GenericParamList,
     HasAttrs, HasGenericParams, HasModuleItem, HasName, HasTypeBounds, HasVisibility, Impl, Item,
@@ -202,8 +203,8 @@ pub(super) fn push_qualifiers(
                 }
                 SyntaxKind::ABI => builder.push(format_abi(fmt, Abi::cast(node).unwrap())),
                 _ => builder.push(fmt.unsupported(
-                    &node.first_token().unwrap(),
-                    &node.last_token().unwrap(),
+                    &first_token(&node).unwrap(),
+                    &last_token(&node).unwrap(),
                     "a qualifier".into(),
                 )),
             },

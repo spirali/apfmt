@@ -19,6 +19,7 @@ use crate::syntax_utils::{
     MacroArgs, MacroRule, macro_rules_rules, macro_token_tree, parse_cfg_predicate,
     parse_macro_args, parse_transcriber,
 };
+use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{
     ArgList, ArrayExpr, BlockExpr, Expr, HasName, ItemList, MacroCall, MacroRules, Pat, StmtList,
 };
@@ -40,7 +41,7 @@ pub(super) fn format_macro_call(fmt: &Formatter, call: &MacroCall) -> Frag {
 
 fn format_token_tree(fmt: &Formatter, call: &MacroCall) -> Frag {
     let tree = &call.token_tree().unwrap();
-    let close = tree.syntax().last_token().unwrap();
+    let close = last_token(tree.syntax()).unwrap();
     let edition = fmt.config().edition;
     let parsed = fmt.format_reparsed(
         |placeholders| parse_macro_args(tree, edition, placeholders),
@@ -72,7 +73,7 @@ fn format_token_tree(fmt: &Formatter, call: &MacroCall) -> Frag {
 
 /// `_`, or the predicate `pat` is the placeholder of
 fn cfg_arm_predicate_layouts(fmt: &Formatter, pat: Pat) -> HeadLayouts {
-    let token = pat.syntax().first_token().unwrap();
+    let token = first_token(pat.syntax()).unwrap();
     let predicate = (fmt.placeholders().get(&token))
         .and_then(|text| parse_cfg_predicate(text, fmt.config().edition));
     match predicate {
@@ -124,7 +125,7 @@ fn format_transcriber(fmt: &Formatter, rule: &MacroRule) -> Frag {
         })
         .flatten();
     match parsed {
-        Some(frag) => frag.with_cursor(tree.syntax().last_token().unwrap()),
+        Some(frag) => frag.with_cursor(last_token(tree.syntax()).unwrap()),
         None => Delimiters::of_token_tree(tree).format_reindented(fmt),
     }
 }
@@ -205,7 +206,7 @@ fn format_string_lines(call: &MacroCall, args: &ArgList) -> Option<Vec<usize>> {
 }
 
 fn has_trailing_comma(node: &SyntaxNode) -> bool {
-    prev_code_token(&node.last_token().unwrap()).is_some_and(|t| t.kind() == SyntaxKind::COMMA)
+    prev_code_token(&last_token(node).unwrap()).is_some_and(|t| t.kind() == SyntaxKind::COMMA)
 }
 
 /// Kept as in the source, on a single line too: the macro may reject or require it (as rustfmt)
@@ -263,7 +264,7 @@ pub(super) fn macro_argument_count(expr: &Expr) -> Option<usize> {
 }
 
 fn macro_delimiter(expr: &Expr) -> Option<SyntaxKind> {
-    Some(macro_token_tree(expr)?.syntax().first_token()?.kind())
+    Some(first_token(macro_token_tree(expr)?.syntax())?.kind())
 }
 
 /// Laid out as a list, so it may overflow as the last argument of a call

@@ -4,6 +4,7 @@
 use crate::comments::{
     comments_ending_line_end, count_newlines, is_code_kind, is_comment_kind, tokens_between,
 };
+use crate::syntax_utils::{first_token, last_token};
 use crate::syntax_utils::{is_skipped, is_sortable_item, next_token};
 use ra_ap_syntax::ast::HasAttrs;
 use ra_ap_syntax::{AstNode, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken, TextRange};
@@ -52,7 +53,7 @@ fn is_in_doc_comment(token: &SyntaxToken) -> bool {
 
 /// Its first doc comment, attribute or code token; plain comments in front of them stay
 pub(super) fn item_start(item: &impl AstNode) -> SyntaxToken {
-    std::iter::successors(item.syntax().first_token(), next_token)
+    std::iter::successors(first_token(item.syntax()), next_token)
         .find(|t| is_code_kind(t.kind()) || is_in_doc_comment(t))
         .unwrap()
 }
@@ -101,5 +102,5 @@ pub(super) fn group_range(group: &[impl AstNode]) -> TextRange {
 }
 
 pub(super) fn semicolon(item: &impl AstNode) -> SyntaxToken {
-    item.syntax().last_token().unwrap()
+    last_token(item.syntax()).unwrap()
 }

@@ -13,6 +13,7 @@ use crate::layout::list::TrailingSeparator;
 use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListItem, ListLayout, Overflow, delimited_list, list_items_cast,
 };
+use crate::syntax_utils::first_token;
 use crate::syntax_utils::{has_attrs, is_brace_macro};
 use crate::utils::with_is_last;
 use ra_ap_syntax::ast::{ArgList, ArrayExpr, CallExpr, Expr, HasArgList, LiteralKind, TupleExpr};
@@ -175,9 +176,7 @@ fn is_hugging_string(expr: &Expr) -> bool {
 }
 
 fn expr_starts_on_line_of_previous_token(expr: &Expr) -> bool {
-    expr.syntax()
-        .first_token()
-        .is_some_and(|t| starts_on_line_of_previous_token(&t))
+    first_token(expr.syntax()).is_some_and(|t| starts_on_line_of_previous_token(&t))
 }
 
 /// A multi-line copied macro call as the last of more items, hugging the list in the source

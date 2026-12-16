@@ -15,6 +15,7 @@ use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListLayout, TrailingSeparator, delimited_list, hug_last_item,
     list_items, list_items_cast,
 };
+use crate::syntax_utils::first_token;
 use ra_ap_syntax::ast::{
     HasName, IdentPat, LiteralPat, OrPat, ParenPat, Pat, RangePat, RecordPat, RecordPatField,
     RefPat, RestPat, SlicePat, TuplePat, TupleStructPat,
@@ -131,10 +132,7 @@ fn format_paren_pat(fmt: &Formatter, pat: ParenPat) -> Frag {
 /// `A | B`, broken before every `|` without indentation; a leading `|` is dropped (Style Guide)
 fn format_or_pat(fmt: &Formatter, pat: OrPat) -> Frag {
     // The comments after a dropped `|` would have no place
-    let leading = pat
-        .syntax()
-        .first_token()
-        .filter(|t| t.kind() == SyntaxKind::PIPE);
+    let leading = first_token(pat.syntax()).filter(|t| t.kind() == SyntaxKind::PIPE);
     if leading.is_some_and(|pipe| comment_follows(&pipe)) {
         return format_unsupported(fmt, pat.syntax(), "a comment after a leading `|`");
     }

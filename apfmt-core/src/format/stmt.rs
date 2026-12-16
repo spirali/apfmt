@@ -16,6 +16,7 @@ use crate::formatter::Edge::{Comma, Operator, Word};
 use crate::formatter::{Builder, Formatter, Frag, NextLine};
 use crate::layout::head::HeadLayouts;
 use crate::layout::list::Delimiters;
+use crate::syntax_utils::last_token;
 use crate::syntax_utils::{is_jump_expr, takes_loop_semicolon, trailing_jump_stmt};
 use ra_ap_syntax::ast::{BlockExpr, ExprStmt, HasAttrs, LetStmt, Stmt, StmtList};
 use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode};
@@ -60,10 +61,8 @@ fn format_let_stmt(fmt: &Formatter, stmt: LetStmt) -> Frag {
             let eq = fmt.token(eq_token, Operator);
             // `else {` follows only closing delimiters (Style Guide), unlike `{` of a control flow
             // head after `)?`
-            let ends_with_try = init
-                .syntax()
-                .last_token()
-                .is_some_and(|token| token.kind() == SyntaxKind::QUESTION);
+            let ends_with_try =
+                last_token(init.syntax()).is_some_and(|token| token.kind() == SyntaxKind::QUESTION);
             let mut init = format_head_expr(fmt, init);
             if ends_with_try {
                 init = init.other_hanging_when_broken(fmt);

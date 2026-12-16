@@ -1,6 +1,7 @@
 //! Facts about comments and trivia in the source: token queries (what follows a token, where a
 //! comment is); placing and normalizing comments in the output is `formatter/trivia.rs`
 
+use crate::syntax_utils::first_token;
 use crate::syntax_utils::{next_token, prev_token};
 use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode, SyntaxToken, ast};
 
@@ -164,7 +165,7 @@ pub(crate) fn is_doc_comment(text: &str) -> bool {
 
 /// rust-analyzer attaches the comments in front of an item to the item
 pub(crate) fn first_code_token(node: &SyntaxNode) -> SyntaxToken {
-    let first = node.first_token().unwrap();
+    let first = first_token(node).unwrap();
     trivia_from(Some(first.clone()))
         .last()
         .map_or(Some(first), |t| next_token(&t))

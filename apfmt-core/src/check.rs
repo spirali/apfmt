@@ -5,6 +5,7 @@ use crate::syntax_utils::{
     line_column, macro_rules_rules, parse_macro_args, parse_transcriber, takes_loop_semicolon,
     trailing_expr_stmt, trailing_jump_stmt,
 };
+use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{self, HasAttrs, HasVisibility, Use, UseTree};
 use ra_ap_syntax::{
     AstNode, Direction, Edition, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, SyntaxToken,
@@ -87,7 +88,7 @@ fn is_optional_block(node: &SyntaxNode) -> bool {
         return false;
     };
     // A plain block with only an expression, not `m! {}`, or only `return x;`
-    node.first_token() == stmt_list.first_token()
+    first_token(node) == first_token(&stmt_list)
         && stmt_list.children().count() == 1
         && stmt_list.children().all(|c| {
             ast::Expr::cast(c.clone())
@@ -281,7 +282,7 @@ impl MacroRulesSteps<'_> {
             source_offset(node.text_range().start()),
         ));
         out.push(token_step(
-            &node.first_token().unwrap(),
+            &first_token(node).unwrap(),
             source_offset,
             placeholders,
         ));
@@ -304,7 +305,7 @@ impl MacroRulesSteps<'_> {
             }
         }
         out.push(token_step(
-            &node.last_token().unwrap(),
+            &last_token(node).unwrap(),
             source_offset,
             placeholders,
         ));
@@ -423,7 +424,7 @@ fn is_compared_token(token: &SyntaxToken) -> bool {
 fn is_leading_pipe(token: &SyntaxToken) -> bool {
     token.kind() == SyntaxKind::PIPE
         && token.parent().is_some_and(|p| {
-            p.kind() == SyntaxKind::OR_PAT && p.first_token().as_ref() == Some(token)
+            p.kind() == SyntaxKind::OR_PAT && first_token(&p).as_ref() == Some(token)
         })
 }
 
@@ -436,7 +437,7 @@ fn is_trailing_comma(token: &SyntaxToken) -> bool {
             // The closing delimiter of the list, or nothing (the last item of a `where` clause)
             .is_none_or(|e| {
                 e.as_token().is_some_and(|t| {
-                    token.parent().and_then(|p| p.last_token()).as_ref() == Some(t)
+                    token.parent().and_then(|p| last_token(&p)).as_ref() == Some(t)
                 })
             })
 }

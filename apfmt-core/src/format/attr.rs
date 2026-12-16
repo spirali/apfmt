@@ -11,6 +11,7 @@ use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListItem, ListLayout, delimited_list, hug_last_item, list_items,
 };
 use crate::syntax_utils::has_rustfmt_skip;
+use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{
     Attr, CfgAtom, CfgAttrMeta, CfgPredicate, HasAttrs, KeyValueMeta, Meta, TokenTree,
     TokenTreeMeta, UnsafeMeta,
@@ -78,8 +79,8 @@ pub(super) fn skipped_verbatim(fmt: &Formatter, node: &impl HasAttrs) -> Option<
     if !has_rustfmt_skip(node) {
         return None;
     }
-    let first = node.attrs().next().unwrap().syntax().first_token().unwrap();
-    let last = node.syntax().last_token().unwrap();
+    let first = first_token(node.attrs().next().unwrap().syntax()).unwrap();
+    let last = last_token(node.syntax()).unwrap();
     Some(fmt.verbatim_range(&first, &last, Word, Word))
 }
 

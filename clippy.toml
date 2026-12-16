@@ -1,0 +1,6 @@
+disallowed-methods = [
+    { path = "rowan::api::SyntaxToken::next_token", reason = "stops at an empty node: use syntax_utils::next_token" },
+    { path = "rowan::api::SyntaxToken::prev_token", reason = "stops at an empty node: use syntax_utils::prev_token" },
+    { path = "rowan::api::SyntaxNode::first_token", reason = "stops at an empty node: use syntax_utils::first_token" },
+    { path = "rowan::api::SyntaxNode::last_token", reason = "stops at an empty node: use syntax_utils::last_token" },
+]

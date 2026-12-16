@@ -10,7 +10,7 @@ use common::output_with_stdin;
 /// directory and in the home directory of the user running the tests
 fn apfmt() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_apfmt"));
-    command.arg("--no-config");
+    command.arg("--no-config").env_remove("CARGO_TERM_COLOR");
     command
 }
 

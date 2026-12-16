@@ -10,6 +10,7 @@ use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListLayout, delimited_list, hug_last_item, list_items_cast,
 };
+use crate::syntax_utils::first_token;
 use ra_ap_syntax::AstNode;
 use ra_ap_syntax::ast::{
     AssocTypeArg, GenericArg, GenericArgList, HasGenericArgs, HasTypeBounds, NameRef,
@@ -56,7 +57,7 @@ fn format_path_segment(fmt: &Formatter, segment: PathSegment) -> Frag {
 }
 
 pub(super) fn format_name_ref(fmt: &Formatter, name_ref: NameRef) -> Frag {
-    fmt.token(name_ref.syntax().first_token().unwrap(), Word)
+    fmt.token(first_token(name_ref.syntax()).unwrap(), Word)
 }
 
 /// `<T>` or `<T as Trait>` in `<T as Trait>::f`

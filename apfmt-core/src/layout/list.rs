@@ -7,6 +7,7 @@ use crate::comments::{
 use crate::doc::WeakPreference;
 use crate::formatter::Edge::{BraceClose, BraceOpen, Close, Comma, Open, Word};
 use crate::formatter::{Builder, Edge, Formatter, Frag};
+use crate::syntax_utils::{first_token, last_token};
 use crate::syntax_utils::{next_token, prev_token};
 use crate::utils::{text_width, with_is_last};
 use ra_ap_syntax::ast::TokenTree;
@@ -426,7 +427,7 @@ impl Delimiters {
     }
 
     pub fn of_token_tree(tree: &TokenTree) -> Self {
-        let (open, close) = (tree.syntax().first_token(), tree.syntax().last_token());
+        let (open, close) = (first_token(tree.syntax()), last_token(tree.syntax()));
         let kind = match open.as_ref().map(|t| t.kind()) {
             Some(SyntaxKind::L_CURLY) => DelimiterKind::Braces,
             Some(SyntaxKind::L_BRACK) => DelimiterKind::Brackets,

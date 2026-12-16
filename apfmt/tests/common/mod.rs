@@ -50,7 +50,8 @@ impl TestDir {
             .current_dir(cwd)
             .env("HOME", self.path("home"))
             .env("XDG_CONFIG_HOME", self.path("home/.config"))
-            .env("APPDATA", self.path("home/.config"));
+            .env("APPDATA", self.path("home/.config"))
+            .env_remove("CARGO_TERM_COLOR");
         command
     }
 

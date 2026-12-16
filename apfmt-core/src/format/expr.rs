@@ -33,6 +33,7 @@ use crate::layout::list::TrailingSeparator;
 use crate::layout::list::{
     Delimiters, FlatLimit, ListItem, ListLayout, delimited_list, list_items_cast,
 };
+use crate::syntax_utils::first_token;
 use crate::syntax_utils::{has_attrs, is_brace_macro};
 use ra_ap_syntax::ast::{
     BinExpr, BinaryOp, BlockExpr, BreakExpr, CallExpr, CastExpr, ContinueExpr, ElseBranch, Expr,
@@ -379,7 +380,7 @@ pub(super) fn format_head_followed_by(fmt: &Formatter, head: &HeadLayouts, block
 /// No label, modifier or attribute in front of `{` (`unsafe {` is an expression)
 pub(super) fn plain_stmt_list(block: &BlockExpr) -> Option<StmtList> {
     let stmt_list = block.stmt_list()?;
-    (block.syntax().first_token() == stmt_list.l_curly_token()).then_some(stmt_list)
+    (first_token(block.syntax()) == stmt_list.l_curly_token()).then_some(stmt_list)
 }
 
 /// Nested plain blocks each holding just the next one, `{ { expr } }`: the outer braces are removed

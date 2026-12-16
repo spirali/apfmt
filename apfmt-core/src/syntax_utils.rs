@@ -11,12 +11,42 @@ use ra_ap_syntax::{
 
 /// As `SyntaxToken::next_token`, which stops at an empty node (`u8:` has an empty bound list)
 pub(crate) fn next_token(token: &SyntaxToken) -> Option<SyntaxToken> {
-    adjacent_token(token, |e| e.next_sibling_or_token(), |n| n.first_token())
+    adjacent_token(token, |e| e.next_sibling_or_token(), first_token)
 }
 
 /// As `SyntaxToken::prev_token`, which stops at an empty node
 pub(crate) fn prev_token(token: &SyntaxToken) -> Option<SyntaxToken> {
-    adjacent_token(token, |e| e.prev_sibling_or_token(), |n| n.last_token())
+    adjacent_token(token, |e| e.prev_sibling_or_token(), last_token)
+}
+
+/// As `SyntaxNode::first_token`, which gives `None` when the node starts with an empty node
+pub(crate) fn first_token(node: &SyntaxNode) -> Option<SyntaxToken> {
+    edge_token(
+        node.first_child_or_token(),
+        |e| e.next_sibling_or_token(),
+        first_token,
+    )
+}
+
+/// As `SyntaxNode::last_token`, which gives `None` when the node ends with an empty node
+/// (`d(..):` in `C<d(..):>` ends with an empty bound list)
+pub(crate) fn last_token(node: &SyntaxNode) -> Option<SyntaxToken> {
+    edge_token(
+        node.last_child_or_token(),
+        |e| e.prev_sibling_or_token(),
+        last_token,
+    )
+}
+
+fn edge_token(
+    edge: Option<SyntaxElement>,
+    sibling: impl Fn(&SyntaxElement) -> Option<SyntaxElement>,
+    of_node: fn(&SyntaxNode) -> Option<SyntaxToken>,
+) -> Option<SyntaxToken> {
+    std::iter::successors(edge, sibling).find_map(|child| match child {
+        NodeOrToken::Token(token) => Some(token),
+        NodeOrToken::Node(node) => of_node(&node),
+    })
 }
 
 fn adjacent_token(
@@ -140,8 +170,8 @@ pub(crate) fn takes_loop_semicolon(
     placeholders: &Placeholders,
 ) -> bool {
     let is_placeholder = || {
-        let first = expr.syntax().first_token();
-        first == expr.syntax().last_token()
+        let first = first_token(expr.syntax());
+        first == last_token(expr.syntax())
             && first.is_some_and(|token| placeholders.contains_key(&token))
     };
     let is_kept = || {
@@ -261,7 +291,7 @@ pub(crate) fn parse_macro_args(
     edition: Edition,
     placeholders: &Placeholders,
 ) -> Option<Reparsed<MacroArgs>> {
-    match tree.syntax().first_token()?.kind() {
+    match first_token(tree.syntax())?.kind() {
         SyntaxKind::L_PAREN => parse_token_tree::<ast::ArgList>(tree, edition, placeholders)
             .map(|parsed| parsed.map(MacroArgs::List)),
         SyntaxKind::L_BRACK => parse_token_tree::<ast::ArrayExpr>(tree, edition, placeholders)
@@ -356,7 +386,7 @@ fn cfg_arm_predicates(
         let is_block = rest
             .first()?
             .as_node()
-            .is_some_and(|node| node.first_token().is_some_and(|t| t.kind() == T!['{']));
+            .is_some_and(|node| first_token(node).is_some_and(|t| t.kind() == T!['{']));
         let is_comma = |e: &SyntaxElement| e.kind() == T![,];
         let end = if is_block {
             1 + usize::from(rest.get(1).is_some_and(is_comma))
@@ -534,7 +564,7 @@ fn changes_punct_spacing(node: &SyntaxNode) -> bool {
 fn is_printed_joined(first: &SyntaxToken, second: &SyntaxToken) -> bool {
     use SyntaxKind::{PARAM_LIST, PREFIX_EXPR, PTR_TYPE, REF_EXPR, REF_PAT, REF_TYPE};
     let parent = first.parent();
-    let opens_parent = || parent.as_ref().and_then(|p| p.first_token()).as_ref() == Some(first);
+    let opens_parent = || parent.as_ref().and_then(first_token).as_ref() == Some(first);
     match (first.kind(), parent.as_ref().map(|p| p.kind())) {
         (_, Some(PREFIX_EXPR | REF_EXPR | REF_PAT | REF_TYPE | PTR_TYPE))
         | (T![|], Some(PARAM_LIST)) => opens_parent(),
@@ -597,10 +627,7 @@ fn reparse<N: AstNode>(
     pick: impl FnOnce(SourceFile) -> Option<N>,
 ) -> Option<Reparsed<N>> {
     let text = &substituted.text;
-    let prefix = format!(
-        "{}{prefix}",
-        line_indentation(&tree.syntax().first_token()?)
-    );
+    let prefix = format!("{}{prefix}", line_indentation(&first_token(tree.syntax())?));
     let file = SourceFile::parse(&format!("{prefix}{text}{suffix}"), edition);
     let root = file.tree().syntax().clone();
     if !file.errors().is_empty()
