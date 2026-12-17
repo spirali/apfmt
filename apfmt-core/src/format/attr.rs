@@ -8,7 +8,8 @@ use crate::comments::{
 use crate::formatter::Edge::{Operator, Tight, Word};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::list::{
-    Delimiters, FlatLimit, Hug, ListItem, ListLayout, delimited_list, hug_last_item, list_items,
+    Delimiters, FlatLimit, Hug, ListItem, ListLayout, TrailingSeparator, delimited_list,
+    hug_last_item, list_items,
 };
 use crate::syntax_utils::has_rustfmt_skip;
 use crate::syntax_utils::{first_token, last_token};
@@ -138,6 +139,7 @@ fn format_meta_list(
     mut items: Vec<ListItem>,
     hug: Hug,
     fill: bool,
+    trailing: TrailingSeparator,
 ) -> Frag {
     hug_last_item(&mut items, hug);
     let delims = Delimiters::parens_of(node);
@@ -146,7 +148,9 @@ fn format_meta_list(
     } else {
         FlatLimit::of_arguments(fmt, &items, hug, fmt.config().attr_fn_like_width)
     };
-    let layout = ListLayout::tall(limit).fill_if(fill);
+    let layout = ListLayout::tall(limit)
+        .fill_if(fill)
+        .trailing_separator(trailing);
     delimited_list(fmt, &delims, &items, layout)
 }
 
@@ -186,11 +190,13 @@ fn format_cfg_list(fmt: &Formatter, keyword: SyntaxToken, node: &SyntaxNode) -> 
         items,
         cfg_list_hug(node),
         false,
+        TrailingSeparator::IfVertical,
     ));
     builder.into_frag()
 }
 
-/// `cfg_attr(predicate, meta, ...)`
+/// `cfg_attr(predicate, meta, ...)`; `cfg_attr(predicate,)` keeps its comma, without it the
+/// attribute does not compile
 fn format_cfg_attr_meta(fmt: &Formatter, meta: CfgAttrMeta) -> Frag {
     let mut builder = Builder::new(fmt);
     builder.push_token(meta.cfg_attr_token().unwrap(), Word);
@@ -200,12 +206,18 @@ fn format_cfg_attr_meta(fmt: &Formatter, meta: CfgAttrMeta) -> Frag {
             None => Meta::cast(node).map(|m| format_meta(fmt, m)),
         }
     });
+    let trailing = if items.len() == 1 {
+        TrailingSeparator::Required
+    } else {
+        TrailingSeparator::IfVertical
+    };
     builder.push(format_meta_list(
         fmt,
         meta.syntax(),
         items,
         Hug::Never,
         false,
+        trailing,
     ));
     builder.into_frag()
 }
@@ -268,7 +280,14 @@ fn format_token_list(fmt: &Formatter, tree: TokenTree, fill_paths: bool) -> Frag
             ..ListItem::new(format_meta_segment(fmt, segment))
         })
         .collect::<Vec<_>>();
-    format_meta_list(fmt, tree.syntax(), items, hug, fill)
+    format_meta_list(
+        fmt,
+        tree.syntax(),
+        items,
+        hug,
+        fill,
+        TrailingSeparator::IfVertical,
+    )
 }
 
 /// A single `a(...)`, or a single string spanning lines that hugs as in the source

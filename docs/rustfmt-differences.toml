@@ -859,6 +859,54 @@ fn f() {}
 '''
 
 [[item]]
+id = 'cfg-attr-predicate-comma'
+name = 'The comma of `cfg_attr` with no attributes is kept'
+summary = 'rustfmt removes the comma of `#[cfg_attr(predicate,)]`, which then does not compile; apfmt keeps it.'
+description = '''
+A `cfg_attr` needs a comma after its predicate, even when no attributes follow it: `#[cfg_attr(predicate)]` is a syntax error. rustfmt treats the comma as an optional trailing comma and removes it. apfmt keeps it when the predicate is the only argument, as it keeps the comma of a one-element tuple `(a,)`.
+'''
+rationale = 'A formatter must not change valid code into invalid code.'
+level = "high"
+tags = ['attribute', 'comma']
+related = ['attr-args-as-call-args']
+
+[item.style_guide]
+conforms = "unspecified"
+
+[[item.samples]]
+title = 'A `cfg_attr` with no attributes'
+note = 'rustfmt removes the comma, which makes both attributes errors.'
+edition = "2024"
+input = '''
+#[cfg_attr(FALSE,)]
+fn f() {}
+
+#[cfg_attr(not(FALSE),)]
+fn g() {}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+#[cfg_attr(FALSE,)]
+fn f() {}
+
+#[cfg_attr(not(FALSE),)]
+fn g() {}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+#[cfg_attr(FALSE)]
+fn f() {}
+
+#[cfg_attr(not(FALSE))]
+fn g() {}
+'''
+
+[[item]]
 id = 'single-arg-not-hugged'
 name = 'A single argument is not hugged when it fits on its own line'
 summary = 'When the only argument does not fit on the line of the call, apfmt puts it on its own line if it fits there; rustfmt hugs it and breaks its contents.'
