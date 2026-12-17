@@ -15,6 +15,7 @@ use super::stmt::{block_and_single_line, format_block_expr};
 use super::ty::{format_ret_type, format_type, format_type_annotation};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{has_comments, is_code_kind};
+use crate::config::BraceStyle;
 use crate::doc::Cost;
 use crate::format::common::{format_lifetime, format_name, format_name_or_underscore};
 use crate::formatter::Edge::{Comma, Operator, Tight, Word};
@@ -250,16 +251,74 @@ fn format_abi(fmt: &Formatter, abi: Abi) -> Frag {
     builder.into_frag()
 }
 
-/// With `terminated`, `;` follows right after it, otherwise the body follows on the next line
+/// With `terminated`, `;` follows right after it, otherwise what follows is on the next line
 fn push_where_clause(
     fmt: &Formatter,
     builder: &mut Builder,
     clause: Option<WhereClause>,
     terminated: bool,
 ) {
+    let trailing = if terminated {
+        TrailingSeparator::Never
+    } else {
+        TrailingSeparator::IfVertical
+    };
     if let Some(clause) = clause {
-        builder.push(fmt.on_next_line(format_where_clause(fmt, clause, terminated)));
+        builder.push(fmt.on_next_line(format_where_clause(fmt, clause, trailing)));
     }
+}
+
+/// Where the `{` of an item body goes after the head (`brace_style`)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BraceLine {
+    /// On the last line of the head, also after a `where` clause: `    T: Copy, {`
+    Same,
+    /// On its own line after a broken head or a `where` clause
+    OwnIfBroken,
+    /// On its own line
+    Own,
+}
+
+impl BraceLine {
+    /// A body that can be on a single line (`{}`) goes as with `SameLineWhere`
+    fn of_body(fmt: &Formatter, body: &Frag) -> Self {
+        match fmt.config().brace_style {
+            BraceStyle::PreferSameLine => BraceLine::Same,
+            BraceStyle::AlwaysNextLine if !fmt.has_flat_layout(body) => BraceLine::Own,
+            _ => BraceLine::OwnIfBroken,
+        }
+    }
+
+    /// Whether a broken head ends its line, when no `where` clause follows it
+    fn ends_broken_head(self, where_clause: &Option<WhereClause>) -> bool {
+        self == BraceLine::OwnIfBroken && where_clause.is_none()
+    }
+
+    fn where_trailing(self) -> TrailingSeparator {
+        match self {
+            BraceLine::Same => TrailingSeparator::IfVerticalFollowed,
+            _ => TrailingSeparator::IfVertical,
+        }
+    }
+}
+
+/// The `where` clause of an item and its body, `{` placed by `brace`
+fn push_where_clause_and_body(
+    fmt: &Formatter,
+    builder: &mut Builder,
+    clause: Option<WhereClause>,
+    brace: BraceLine,
+    body: Frag,
+) {
+    match clause {
+        Some(clause) => {
+            let clause = format_where_clause(fmt, clause, brace.where_trailing());
+            builder.push(fmt.on_next_line(clause));
+        }
+        None if brace == BraceLine::Own => builder.flush_trivia_and_end_line(),
+        None => {}
+    }
+    builder.push(body);
 }
 
 /// `fn name<T>(params) -> Ret where ... { body }`, or with `;` instead of the body
@@ -301,9 +360,13 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         }
         body => (body.map(|body| format_block_expr(fmt, body)), None),
     };
+    let brace = body.as_ref().map(|body| BraceLine::of_body(fmt, body));
     // `{` on its own line rather than breaking the return type (as rustfmt): `) -> Result<A, B>` /
     // `{`
-    if has_params && let (Some(ret), Some(body), None) = (ret, &body, item_fn.where_clause()) {
+    if has_params
+        && brace != Some(BraceLine::Own)
+        && let (Some(ret), Some(body), None) = (ret, &body, item_fn.where_clause())
+    {
         let flat_ret = Builder::concat(fmt, [fmt.multi_line(params), fmt.flat(ret)]);
         let body_on_next_line =
             Builder::concat(fmt, [with_head(flat_ret), fmt.on_next_line(body.clone())]);
@@ -313,20 +376,26 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         ));
         return fmt.alt_opt(builder.into_frag(), single_line);
     }
-    match item_fn.where_clause() {
+    match (item_fn.where_clause(), body, brace) {
         // `where` right after the closing `)` of a broken signature (Style Guide): `) where`
-        Some(clause) if item_fn.ret_type().is_none() => {
-            let clause = format_where_clause(fmt, clause, body.is_none());
+        (Some(clause), body, brace) if item_fn.ret_type().is_none() => {
+            let trailing = brace.map_or(TrailingSeparator::Never, BraceLine::where_trailing);
+            let clause = format_where_clause(fmt, clause, trailing);
             builder.push(fmt.concat_on_next_line_unless_broken(signature, clause));
+            match body {
+                Some(body) => builder.push(body),
+                None => builder.push_separator(SyntaxKind::SEMICOLON),
+            }
         }
-        clause => {
+        (clause, Some(body), Some(brace)) => {
             builder.push(signature);
-            push_where_clause(fmt, &mut builder, clause, body.is_none());
+            push_where_clause_and_body(fmt, &mut builder, clause, brace, body);
         }
-    }
-    match body {
-        Some(body) => builder.push(body),
-        None => builder.push_separator(SyntaxKind::SEMICOLON),
+        (clause, _, _) => {
+            builder.push(signature);
+            push_where_clause(fmt, &mut builder, clause, true);
+            builder.push_separator(SyntaxKind::SEMICOLON);
+        }
     }
     fmt.alt_opt(builder.into_frag(), single_line)
 }
@@ -403,8 +472,9 @@ fn format_struct(fmt: &Formatter, item: Struct) -> Frag {
     // of `struct S<T>(T) where ...;`
     match item.field_list() {
         Some(FieldList::RecordFieldList(list)) => {
-            push_where_clause(fmt, &mut builder, item.where_clause(), false);
-            builder.push(format_record_field_list(fmt, list));
+            let fields = format_record_field_list(fmt, list);
+            let brace = BraceLine::of_body(fmt, &fields);
+            push_where_clause_and_body(fmt, &mut builder, item.where_clause(), brace, fields);
         }
         Some(FieldList::TupleFieldList(list)) => {
             builder.push(format_tuple_field_list(fmt, list));
@@ -533,8 +603,6 @@ fn format_enum(fmt: &Formatter, item: Enum) -> Frag {
         &item,
         item.enum_token().unwrap(),
     ));
-    push_where_clause(fmt, &mut builder, item.where_clause(), false);
-
     let list = item.variant_list().unwrap();
     let delims = Delimiters::braces_of(list.syntax());
     let variants = list_items_cast(list.syntax(), |v| variant_parts(fmt, v));
@@ -576,10 +644,12 @@ fn format_enum(fmt: &Formatter, item: Enum) -> Frag {
     let single_lines = single_lines.filter(|lines| !lines.is_empty());
     // The vertical struct variants stay as a fallback when a single-line one exceeds `max_width`
     let vertical = body(None);
-    builder.push(match single_lines {
+    let body = match single_lines {
         Some(lines) => fmt.alt_frag(body(Some(&lines)), vertical),
         None => vertical,
-    });
+    };
+    let brace = BraceLine::of_body(fmt, &body);
+    push_where_clause_and_body(fmt, &mut builder, item.where_clause(), brace, body);
     builder.into_frag()
 }
 
@@ -718,11 +788,9 @@ fn format_extern_block(fmt: &Formatter, item: ExternBlock) -> Frag {
     }
     builder.push(format_abi(fmt, item.abi().unwrap()));
     let list = item.extern_item_list().unwrap();
-    builder.push(format_item_block(
-        fmt,
-        &list,
-        list.extern_items().map(|i| i.syntax().clone()),
-    ));
+    let items = format_item_block(fmt, &list, list.extern_items().map(|i| i.syntax().clone()));
+    let brace = BraceLine::of_body(fmt, &items);
+    push_where_clause_and_body(fmt, &mut builder, None, brace, items);
     builder.into_frag()
 }
 
@@ -738,7 +806,11 @@ fn format_module(fmt: &Formatter, item: Module) -> Frag {
         None,
     ));
     match item.item_list() {
-        Some(list) => builder.push(format_item_list(fmt, list)),
+        Some(list) => {
+            let items = format_item_list(fmt, list);
+            let brace = BraceLine::of_body(fmt, &items);
+            push_where_clause_and_body(fmt, &mut builder, None, brace, items);
+        }
         None => builder.push_separator(SyntaxKind::SEMICOLON),
     }
     builder.into_frag()
@@ -772,10 +844,12 @@ fn format_impl(fmt: &Formatter, item: Impl) -> Frag {
     }
     self_ty.push(format_type(fmt, item.self_ty().unwrap()));
     let self_ty = self_ty.into_frag();
-    let block_follows = item.where_clause().is_none();
+    let items = format_assoc_item_list(fmt, item.assoc_item_list().unwrap());
+    let brace = BraceLine::of_body(fmt, &items);
+    let where_clause = item.where_clause();
+    let block_follows = brace.ends_broken_head(&where_clause);
     builder.push(impl_header(fmt, head, trait_, self_ty, block_follows));
-    push_where_clause(fmt, &mut builder, item.where_clause(), false);
-    builder.push(format_assoc_item_list(fmt, item.assoc_item_list().unwrap()));
+    push_where_clause_and_body(fmt, &mut builder, where_clause, brace, items);
     builder.into_frag()
 }
 
@@ -817,10 +891,12 @@ fn format_trait(fmt: &Formatter, item: Trait) -> Frag {
     let mut builder = Builder::new(fmt);
     let head = format_named_item_head(fmt, &item, item.trait_token().unwrap());
     let supertraits = (item.colon_token()).map(|colon| (colon, item.type_bound_list().unwrap()));
-    let block_follows = item.where_clause().is_none();
+    let items = format_assoc_item_list(fmt, item.assoc_item_list().unwrap());
+    let brace = BraceLine::of_body(fmt, &items);
+    let where_clause = item.where_clause();
+    let block_follows = brace.ends_broken_head(&where_clause);
     builder.push(trait_header(fmt, head, supertraits, block_follows));
-    push_where_clause(fmt, &mut builder, item.where_clause(), false);
-    builder.push(format_assoc_item_list(fmt, item.assoc_item_list().unwrap()));
+    push_where_clause_and_body(fmt, &mut builder, where_clause, brace, items);
     builder.into_frag()
 }
 

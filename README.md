@@ -49,6 +49,7 @@ All options can be set in both `rustfmt.toml` and `apfmt.toml`. Options that `ap
 | `trailing_semicolon` | `true` | Put `;` after a `return`, `break` or `continue` ending a block |
 | `match_block_trailing_comma` | `false` | Put `,` after a match arm whose body is a block |
 | `fn_single_line` | `false` | Put a function whose body is a single statement or expression on a single line: `fn f() -> u32 { 1 }` |
+| `brace_style` | `"SameLineWhere"` | Where the `{` of an item body (function, struct, enum, trait, impl, module, extern block) goes: `"SameLineWhere"` (on its own line after a `where` clause or a broken head), `"AlwaysNextLine"` (always on its own line, unless the body is empty) or `"PreferSameLine"` (always on the last line of the head) |
 | `newline_style` | `"Auto"` | Line endings: `"Auto"` (as the first line of the source), `"Native"`, `"Unix"` or `"Windows"` |
 | `reorder_modules` | `true` | Sort groups of `mod name;` |
 | `format_macro_bodies` | `true` | Format the bodies of `macro_rules!` |

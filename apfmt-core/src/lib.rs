@@ -16,7 +16,7 @@ mod test_utils;
 mod utils;
 
 use crate::check::check_result;
-pub use crate::config::{Config, NewlineStyle};
+pub use crate::config::{BraceStyle, Config, NewlineStyle};
 use crate::format::format_source_file;
 use crate::formatter::{Builder, Formatter, Unsupported};
 use crate::rewrite::rewrite_source;

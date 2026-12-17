@@ -32,6 +32,17 @@ impl NewlineStyle {
     }
 }
 
+/// Where the `{` of an item body goes (rustfmt's `brace_style`)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BraceStyle {
+    /// On its own line, unless the body is on the line of `{` (`struct A {}`)
+    AlwaysNextLine,
+    /// On the last line of the head, also after a broken head or a `where` clause (`T: Copy, {`)
+    PreferSameLine,
+    /// On its own line after a broken head or a `where` clause (Style Guide)
+    SameLineWhere,
+}
+
 pub struct Config {
     pub max_width: u32,
     pub tab_spaces: u32,
@@ -63,6 +74,7 @@ pub struct Config {
     pub match_block_trailing_comma: bool,
     /// `fn f() -> T { expr }` on a single line when its body holds a single statement or expression
     pub fn_single_line: bool,
+    pub brace_style: BraceStyle,
     /// Sorts groups of `mod name;`
     pub reorder_modules: bool,
     /// Formats the transcribers of `macro_rules!` that parse (rustfmt's `format_macro_bodies`)
@@ -103,6 +115,7 @@ impl Default for Config {
             trailing_semicolon: true,
             match_block_trailing_comma: false,
             fn_single_line: false,
+            brace_style: BraceStyle::SameLineWhere,
             reorder_modules: true,
             format_macro_bodies: true,
             trailing_comment_align_threshold: 40,

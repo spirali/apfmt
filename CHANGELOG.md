@@ -9,6 +9,7 @@
 ### Added
 
 - The option `fn_single_line` (default `false`).
+- The option `brace_style` (default `"SameLineWhere"`).
 
 ### Fixed
 

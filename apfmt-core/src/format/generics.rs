@@ -180,15 +180,13 @@ fn format_use_bound_generic_args(fmt: &Formatter, args: UseBoundGenericArgs) -> 
     format_angle_list(fmt, args.syntax(), &items)
 }
 
-/// `where` / `    T: Clone,` on its own lines; with `terminated`, the item ends with `;` right
-/// after
-pub(super) fn format_where_clause(fmt: &Formatter, clause: WhereClause, terminated: bool) -> Frag {
+/// `where` / `    T: Clone,` on its own lines; `trailing` says what follows its last predicate
+pub(super) fn format_where_clause(
+    fmt: &Formatter,
+    clause: WhereClause,
+    trailing: TrailingSeparator,
+) -> Frag {
     let predicates = list_items_cast(clause.syntax(), |p| format_where_pred(fmt, p));
-    let trailing = if terminated {
-        TrailingSeparator::Never
-    } else {
-        TrailingSeparator::IfVertical
-    };
     keyword_list(fmt, clause.where_token().unwrap(), &predicates, trailing)
 }
 

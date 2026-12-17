@@ -327,7 +327,12 @@ fn vertical_list(
             item.frag.clone()
         });
         builder.push_or_skip_separator(SyntaxKind::COMMA, !is_last || trailing.comma_when_broken());
-        if is_last && trailing == TrailingSeparator::Never {
+        if is_last
+            && matches!(
+                trailing,
+                TrailingSeparator::Never | TrailingSeparator::IfVerticalFollowed
+            )
+        {
             // The token after the list follows the last item on its line: `T: Clone;`
             break;
         }
@@ -677,6 +682,8 @@ pub(crate) enum TrailingSeparator {
     Required,
     /// In a vertical layout, the token after the list follows the last item: `    T: Clone;`
     Never,
+    /// As `IfVertical`, with the token after the list following the separator: `    T: Clone, {`
+    IfVerticalFollowed,
     /// No item may follow the last one; the closing delimiter is on its own line: `    ..` / `}`
     Omitted,
 }
@@ -685,7 +692,9 @@ impl TrailingSeparator {
     fn comma_when_broken(self) -> bool {
         matches!(
             self,
-            TrailingSeparator::IfVertical | TrailingSeparator::Required
+            TrailingSeparator::IfVertical
+                | TrailingSeparator::IfVerticalFollowed
+                | TrailingSeparator::Required
         )
     }
 }

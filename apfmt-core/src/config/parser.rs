@@ -6,7 +6,7 @@ use serde::Deserialize;
 use toml::{Table, Value};
 
 use crate::Error::GenericError;
-use crate::config::{Config, NewlineStyle};
+use crate::config::{BraceStyle, Config, NewlineStyle};
 
 /// Applies the config file at `path` to `cfg`. In a rustfmt file (a name ending with
 /// `rustfmt.toml`), unknown options are ignored; in an apfmt one, they are an error.
@@ -44,6 +44,7 @@ struct TomlConfig {
     trailing_semicolon: Option<bool>,
     match_block_trailing_comma: Option<bool>,
     fn_single_line: Option<bool>,
+    brace_style: Option<BraceStyleSetting>,
     newline_style: Option<NewlineStyleSetting>,
     reorder_modules: Option<bool>,
     format_macro_bodies: Option<bool>,
@@ -118,6 +119,7 @@ impl TomlConfig {
             self.match_block_trailing_comma,
         );
         set_value(&mut config.fn_single_line, self.fn_single_line);
+        set_value(&mut config.brace_style, self.brace_style.map(|s| s.0));
         set_value(&mut config.newline_style, self.newline_style.map(|s| s.0));
         set_value(&mut config.reorder_modules, self.reorder_modules);
         set_value(&mut config.format_macro_bodies, self.format_macro_bodies);
@@ -217,6 +219,27 @@ impl TryFrom<String> for NewlineStyleSetting {
     }
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(try_from = "String")]
+struct BraceStyleSetting(BraceStyle);
+
+impl TryFrom<String> for BraceStyleSetting {
+    type Error = &'static str;
+
+    /// Ignoring the case like rustfmt does
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        [
+            ("AlwaysNextLine", BraceStyle::AlwaysNextLine),
+            ("PreferSameLine", BraceStyle::PreferSameLine),
+            ("SameLineWhere", BraceStyle::SameLineWhere),
+        ]
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(&s))
+        .map(|(_, style)| BraceStyleSetting(style))
+        .ok_or(r#"expected "AlwaysNextLine", "PreferSameLine" or "SameLineWhere""#)
+    }
+}
+
 /// How rustfmt derives the width heuristics from `max_width` (its `use_small_heuristics`)
 #[derive(Clone, Copy, Deserialize)]
 #[serde(try_from = "String")]
@@ -279,7 +302,8 @@ mod tests {
     fn rustfmt_options() {
         let config = apply(
             "max_width = 80\nuse_small_heuristics = \"Max\"\nchain_width = 40\ntab_spaces = 2\n\
-             edition = \"2021\"\nmatch_block_trailing_comma = true\nnewline_style = \"windows\"\n",
+             edition = \"2021\"\nmatch_block_trailing_comma = true\nnewline_style = \"windows\"\n\
+             brace_style = \"alwaysnextline\"\n",
         );
         assert_eq!(config.max_width, 80);
         assert_eq!(config.fn_call_width, 80);
@@ -288,6 +312,7 @@ mod tests {
         assert_eq!(config.edition, Edition::Edition2021);
         assert!(config.match_block_trailing_comma);
         assert_eq!(config.newline_style, NewlineStyle::Windows);
+        assert_eq!(config.brace_style, BraceStyle::AlwaysNextLine);
     }
 
     #[test]
