@@ -43,6 +43,7 @@ struct TomlConfig {
     short_array_element_width_threshold: Option<u32>,
     trailing_semicolon: Option<bool>,
     match_block_trailing_comma: Option<bool>,
+    fn_single_line: Option<bool>,
     newline_style: Option<NewlineStyleSetting>,
     reorder_modules: Option<bool>,
     format_macro_bodies: Option<bool>,
@@ -116,6 +117,7 @@ impl TomlConfig {
             &mut config.match_block_trailing_comma,
             self.match_block_trailing_comma,
         );
+        set_value(&mut config.fn_single_line, self.fn_single_line);
         set_value(&mut config.newline_style, self.newline_style.map(|s| s.0));
         set_value(&mut config.reorder_modules, self.reorder_modules);
         set_value(&mut config.format_macro_bodies, self.format_macro_bodies);

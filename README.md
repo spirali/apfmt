@@ -48,6 +48,7 @@ All options can be set in both `rustfmt.toml` and `apfmt.toml`. Options that `ap
 | `short_array_element_width_threshold` | `10` | Maximal width of simple call arguments and array elements that are filled on lines instead of one per line; `0` disables filling |
 | `trailing_semicolon` | `true` | Put `;` after a `return`, `break` or `continue` ending a block |
 | `match_block_trailing_comma` | `false` | Put `,` after a match arm whose body is a block |
+| `fn_single_line` | `false` | Put a function whose body is a single statement or expression on a single line: `fn f() -> u32 { 1 }` |
 | `newline_style` | `"Auto"` | Line endings: `"Auto"` (as the first line of the source), `"Native"`, `"Unix"` or `"Windows"` |
 | `reorder_modules` | `true` | Sort groups of `mod name;` |
 | `format_macro_bodies` | `true` | Format the bodies of `macro_rules!` |

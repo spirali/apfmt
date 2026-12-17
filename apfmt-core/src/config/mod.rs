@@ -61,6 +61,8 @@ pub struct Config {
     pub trailing_semicolon: bool,
     /// `,` after a match arm whose body is a block (`A => {` / `...` / `},`); the Style Guide puts none
     pub match_block_trailing_comma: bool,
+    /// `fn f() -> T { expr }` on a single line when its body holds a single statement or expression
+    pub fn_single_line: bool,
     /// Sorts groups of `mod name;`
     pub reorder_modules: bool,
     /// Formats the transcribers of `macro_rules!` that parse (rustfmt's `format_macro_bodies`)
@@ -100,6 +102,7 @@ impl Default for Config {
             short_array_element_width_threshold: 10,
             trailing_semicolon: true,
             match_block_trailing_comma: false,
+            fn_single_line: false,
             reorder_modules: true,
             format_macro_bodies: true,
             trailing_comment_align_threshold: 40,

@@ -6,6 +6,10 @@
 
 - The `:` of an empty bound list is removed (`trait A: {}` → `trait A {}`, `fn f<'a:, T:>()` → `fn f<'a, T>()`, `type A: = u8;` → `type A = u8;`), as in rustfmt. `where T:` keeps it.
 
+### Added
+
+- The option `fn_single_line` (default `false`).
+
 ### Fixed
 
 - An array without a length (`[x;]`) no longer causes a panic: it is reported as a syntax error, and copied unchanged in a macro.

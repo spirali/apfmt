@@ -11,7 +11,7 @@ use super::generics::{
 use super::macros::{format_macro_call, format_macro_rules};
 use super::pat::format_pat;
 use super::path::format_path;
-use super::stmt::format_block_expr;
+use super::stmt::{block_and_single_line, format_block_expr};
 use super::ty::{format_ret_type, format_type, format_type_annotation};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{has_comments, is_code_kind};
@@ -290,16 +290,28 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         }
         None => params.clone(),
     });
-    let body = item_fn.body();
+    // `fn f() -> T { expr }` (`fn_single_line`, as rustfmt: not with `where`)
+    let (body, single_line) = match item_fn.body() {
+        Some(body) if fmt.config().fn_single_line && item_fn.where_clause().is_none() => {
+            let (broken, single_line) = block_and_single_line(fmt, body);
+            let single_line = single_line.and_then(|body| {
+                fmt.flat_if_possible(Builder::concat(fmt, [signature.clone(), body]))
+            });
+            (Some(broken), single_line)
+        }
+        body => (body.map(|body| format_block_expr(fmt, body)), None),
+    };
     // `{` on its own line rather than breaking the return type (as rustfmt): `) -> Result<A, B>` /
     // `{`
     if has_params && let (Some(ret), Some(body), None) = (ret, &body, item_fn.where_clause()) {
         let flat_ret = Builder::concat(fmt, [fmt.multi_line(params), fmt.flat(ret)]);
-        let body = format_block_expr(fmt, body.clone());
         let body_on_next_line =
             Builder::concat(fmt, [with_head(flat_ret), fmt.on_next_line(body.clone())]);
-        builder.push(fmt.alt_frag(Builder::concat(fmt, [signature, body]), body_on_next_line));
-        return builder.into_frag();
+        builder.push(fmt.alt_frag(
+            Builder::concat(fmt, [signature, body.clone()]),
+            body_on_next_line,
+        ));
+        return fmt.alt_opt(builder.into_frag(), single_line);
     }
     match item_fn.where_clause() {
         // `where` right after the closing `)` of a broken signature (Style Guide): `) where`
@@ -313,10 +325,10 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         }
     }
     match body {
-        Some(body) => builder.push(format_block_expr(fmt, body)),
+        Some(body) => builder.push(body),
         None => builder.push_separator(SyntaxKind::SEMICOLON),
     }
-    builder.into_frag()
+    fmt.alt_opt(builder.into_frag(), single_line)
 }
 
 /// `pub`, `pub(crate)`, `pub(super)` or `pub(in path)`

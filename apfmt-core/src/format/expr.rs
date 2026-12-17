@@ -38,7 +38,7 @@ use crate::syntax_utils::{has_attrs, is_brace_macro};
 use ra_ap_syntax::ast::{
     BinExpr, BinaryOp, BlockExpr, BreakExpr, CallExpr, CastExpr, ContinueExpr, ElseBranch, Expr,
     HasArgList, HasAttrs, IfExpr, LetExpr, Literal, LogicOp, ParenExpr, PathExpr, PrefixExpr,
-    RangeExpr, RangeItem, RecordExpr, RecordExprField, RefExpr, ReturnExpr, StmtList,
+    RangeExpr, RangeItem, RecordExpr, RecordExprField, RefExpr, ReturnExpr, Stmt, StmtList,
 };
 use ra_ap_syntax::{AstNode, SyntaxNode, SyntaxToken};
 
@@ -430,24 +430,37 @@ impl NestedPlainBlocks {
     }
 }
 
-/// The expression of a block that can be `{ expr }`: no statements, comments or attributes; not a
-/// `try` block, nor a macro call with braces, which is a statement there
-pub(super) fn single_line_block_expr(block: &BlockExpr) -> Option<Expr> {
-    let stmt_list = block.stmt_list()?;
+/// Holds a single statement or expression that can be `{ item }`: no comments or attributes; not
+/// a `try` block, an item, nor a macro call with braces, which is a statement there
+pub(super) fn has_single_line_item(block: &BlockExpr) -> bool {
+    let Some(stmt_list) = block.stmt_list() else {
+        return false;
+    };
     let has_comment = stmt_list
         .syntax()
         .children_with_tokens()
         .any(|e| is_comment_kind(e.kind()));
-    let tail = stmt_list.tail_expr();
-    if stmt_list.statements().next().is_some()
-        || stmt_list.attrs().next().is_some()
-        || tail.as_ref().is_some_and(has_attrs)
-        || has_comment
-        || block.try_block_modifier().is_some()
-    {
-        return None;
+    if stmt_list.attrs().next().is_some() || has_comment || block.try_block_modifier().is_some() {
+        return false;
     }
-    tail.filter(|expr| !is_brace_macro(expr))
+    let mut stmts = stmt_list.statements();
+    let expr = match (stmts.next(), stmts.next(), stmt_list.tail_expr()) {
+        (None, None, Some(tail)) => tail,
+        (Some(Stmt::ExprStmt(stmt)), None, None) => match stmt.expr() {
+            Some(expr) => expr,
+            None => return false,
+        },
+        (Some(Stmt::LetStmt(stmt)), None, None) => return !has_attrs(&stmt),
+        _ => return false,
+    };
+    !has_attrs(&expr) && !is_brace_macro(&expr)
+}
+
+/// The expression of a block that can be `{ expr }` (see `has_single_line_item`)
+pub(super) fn single_line_block_expr(block: &BlockExpr) -> Option<Expr> {
+    has_single_line_item(block)
+        .then(|| block.stmt_list()?.tail_expr())
+        .flatten()
 }
 
 /// The caller restricts it to a single line
