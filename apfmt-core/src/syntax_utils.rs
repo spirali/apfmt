@@ -669,15 +669,28 @@ fn has_chained_comparison(node: &SyntaxNode) -> bool {
         })
 }
 
-/// `[x;]`: rust-analyzer parses it without an error, rustc rejects it
-pub(crate) fn missing_array_lengths(node: &SyntaxNode) -> impl Iterator<Item = SyntaxError> {
-    node.descendants()
-        .filter_map(ast::ArrayExpr::cast)
-        .filter(|array| array.semicolon_token().is_some() && array.exprs().count() < 2)
-        .filter_map(|array| array.r_brack_token())
-        .map(|bracket| {
-            SyntaxError::new_at_offset("expected expression", bracket.text_range().start())
-        })
+/// Errors rust-analyzer parses without reporting them, rustc rejects them: an array without a
+/// length (`[x;]`), a stray token in a bound list (`T: const`)
+pub(crate) fn unreported_syntax_errors(node: &SyntaxNode) -> impl Iterator<Item = SyntaxError> {
+    node.descendants().filter_map(|node| match node.kind() {
+        SyntaxKind::ARRAY_EXPR => {
+            let array = ast::ArrayExpr::cast(node)?;
+            let bracket = array.r_brack_token()?;
+            (array.semicolon_token().is_some() && array.exprs().count() < 2).then(|| {
+                SyntaxError::new_at_offset("expected expression", bracket.text_range().start())
+            })
+        }
+        SyntaxKind::TYPE_BOUND_LIST => {
+            let token = (node.children_with_tokens())
+                .filter_map(|e| e.into_token())
+                .find(|t| is_code_kind(t.kind()) && t.kind() != T![+])?;
+            Some(SyntaxError::new_at_offset(
+                "expected a bound",
+                token.text_range().end(),
+            ))
+        }
+        _ => None,
+    })
 }
 
 /// `substituted` parsed between `prefix` and `suffix` as the node `pick` finds; `None` on syntax
@@ -695,7 +708,7 @@ fn reparse<N: AstNode>(
     let root = file.tree().syntax().clone();
     if !file.errors().is_empty()
         || has_chained_comparison(&root)
-        || missing_array_lengths(&root).next().is_some()
+        || unreported_syntax_errors(&root).next().is_some()
     {
         return None;
     }

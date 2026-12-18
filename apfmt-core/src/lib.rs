@@ -20,7 +20,7 @@ pub use crate::config::{BraceStyle, Config, NewlineStyle};
 use crate::format::format_source_file;
 use crate::formatter::{Builder, Formatter, Unsupported};
 use crate::rewrite::rewrite_source;
-use crate::syntax_utils::{LineColumns, missing_array_lengths};
+use crate::syntax_utils::{LineColumns, unreported_syntax_errors};
 pub use config::cargo::{CARGO_MANIFEST_NAME, find_cargo_manifest};
 pub use error::{Error, Result, UnsupportedSyntax};
 pub use ra_ap_syntax::Edition;
@@ -73,7 +73,7 @@ fn parse_source_code(config: &Config, code: &str) -> Result<SourceFile> {
     let parse = SourceFile::parse(code, config.edition);
     let tree = parse.tree();
     let mut errors = parse.errors();
-    errors.extend(missing_array_lengths(tree.syntax()));
+    errors.extend(unreported_syntax_errors(tree.syntax()));
     if !errors.is_empty() {
         return Err(Error::SyntaxErrors(errors));
     }
@@ -202,6 +202,14 @@ mod tests {
     #[test]
     fn array_without_length_is_syntax_error() {
         for code in ["fn main() { [[];] }", "const A: [u8; 1] = [1;];"] {
+            let result = format_source_code(&Config::default(), code);
+            assert!(matches!(result, Err(Error::SyntaxErrors(errors)) if errors.len() == 1));
+        }
+    }
+
+    #[test]
+    fn stray_token_in_bound_list_is_syntax_error() {
+        for code in ["trait T { type A: const; }", "fn f<T: Copy + const>() {}"] {
             let result = format_source_code(&Config::default(), code);
             assert!(matches!(result, Err(Error::SyntaxErrors(errors)) if errors.len() == 1));
         }
