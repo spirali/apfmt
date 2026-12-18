@@ -197,6 +197,11 @@ impl<'a> Formatter<'a> {
         Frag::new_simple(self.text_node(text), edge, None)
     }
 
+    /// `text` with its line breaks, without a cursor
+    pub fn text_lines(&self, text: &str, edge: Edge) -> Frag {
+        Frag::new_simple(self.lines_doc(text.split('\n')), edge, None)
+    }
+
     /// The source text from `first` to `last`, its lines after the first shifted by the change of
     /// indentation of its first line; unchanged when they cannot be
     pub fn reindented_range(
