@@ -310,6 +310,7 @@ pub(crate) fn parse_macro_args(
     placeholders: &Placeholders,
 ) -> Option<Reparsed<MacroArgs>> {
     match first_token(tree.syntax())?.kind() {
+        SyntaxKind::L_PAREN if has_leading_vert_pattern(tree) => None,
         SyntaxKind::L_PAREN => parse_token_tree::<ast::ArgList>(tree, edition, placeholders)
             .map(|parsed| parsed.map(MacroArgs::List)),
         SyntaxKind::L_BRACK => parse_token_tree::<ast::ArrayExpr>(tree, edition, placeholders)
@@ -319,6 +320,17 @@ pub(crate) fn parse_macro_args(
         }
         _ => None,
     }
+}
+
+/// `matches!(x, | A | B)`: the pattern would parse as a closure, whose formatting changes its tokens
+fn has_leading_vert_pattern(tree: &ast::TokenTree) -> bool {
+    let call = tree.syntax().parent().and_then(ast::MacroCall::cast);
+    let name = call.and_then(|call| call.path()?.segment()?.name_ref());
+    let is_matches = name.is_some_and(|name| {
+        ["matches", "assert_matches", "debug_assert_matches"].contains(&name.text())
+    });
+    let mut code = (tree.syntax().children_with_tokens()).filter(|e| is_code_kind(e.kind()));
+    is_matches && code.any(|e| e.kind() == T![,]) && code.next().is_some_and(|e| e.kind() == T![|])
 }
 
 /// The macro of the standard library; another path may be a macro with its own syntax
