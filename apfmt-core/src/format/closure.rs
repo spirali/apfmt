@@ -11,7 +11,7 @@ use super::item::closure_header_layouts;
 use super::ty::format_ret_type;
 use crate::format::common::push_modifiers;
 use crate::formatter::{Builder, Formatter, Frag};
-use crate::syntax_utils::{has_attrs, may_be_statement};
+use crate::syntax_utils::{has_attrs, may_be_statement, starts_with_block_like};
 use ra_ap_syntax::AstNode;
 use ra_ap_syntax::ast::{BlockExpr, ClosureExpr, Expr};
 
@@ -154,6 +154,10 @@ fn closure_body_layouts(
                 all.expect("braces have a layout"),
                 Some(fmt.alt_frag(inline, braced)),
             )
+        }
+        ClosureBody::Expr(inner) if starts_with_block_like(&inner) => {
+            let inner = format_expr(fmt, inner);
+            (inner.clone(), Some(inner))
         }
         ClosureBody::Expr(inner) => {
             let may_break = may_break_unbraced(&inner);

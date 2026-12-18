@@ -26,6 +26,7 @@
 - A `matches!` pattern with a leading `|` is no longer formatted as a closure (which broke the code); the call is copied unchanged
 - Frontmatter (`---` ... `---`) and the comments after it are no longer dropped
 - The `where` clause of a generic `const` is no longer dropped
+- A closure body starting with a block-like expression (`|a| { f }(a)`) no longer gets added braces, which broke the code
 
 ## 0.2.0 (2026-12-14)
 
