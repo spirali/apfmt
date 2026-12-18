@@ -905,7 +905,7 @@ fn format_trait(fmt: &Formatter, item: Trait) -> Frag {
     builder.into_frag()
 }
 
-/// `: Type = value;`; the value stays on the line of `=` or moves to the next line
+/// `: Type = value`; the value stays on the line of `=` or moves to the next line
 fn push_typed_value(
     fmt: &Formatter,
     builder: &mut Builder,
@@ -927,10 +927,9 @@ fn push_typed_value(
         builder.push_token(eq.unwrap(), Operator);
         builder.push(fmt.same_or_indented_line(format_expr(fmt, value), NextLine::InOrder));
     }
-    builder.push_separator(SyntaxKind::SEMICOLON);
 }
 
-/// `const NAME: Type = value;` or `const _: Type = value;`
+/// `const NAME: Type = value;` or `const _: Type = value;`, a `where` clause on the next line
 fn format_const(fmt: &Formatter, item: Const) -> Frag {
     let mut builder = Builder::new(fmt);
     let name = format_name_or_underscore(fmt, item.name(), item.underscore_token());
@@ -950,6 +949,8 @@ fn format_const(fmt: &Formatter, item: Const) -> Frag {
         item.eq_token(),
         item.body(),
     );
+    push_where_clause(fmt, &mut builder, item.where_clause(), true);
+    builder.push_separator(SyntaxKind::SEMICOLON);
     builder.into_frag()
 }
 
@@ -977,6 +978,7 @@ fn format_static(fmt: &Formatter, item: Static) -> Frag {
         item.eq_token(),
         item.body(),
     );
+    builder.push_separator(SyntaxKind::SEMICOLON);
     builder.into_frag()
 }
 
