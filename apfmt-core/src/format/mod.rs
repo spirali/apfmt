@@ -18,8 +18,7 @@ mod ty;
 use self::attr::format_attr;
 use self::item::format_item;
 use crate::comments::{
-    comment_follows, count_newlines, first_code_token, is_code_kind, newlines_after,
-    next_code_token,
+    comment_follows, first_code_token, is_code_kind, newlines_after, next_code_token,
 };
 use crate::formatter::Edge::Word;
 use crate::formatter::{Builder, Formatter, Frag};
@@ -33,14 +32,17 @@ use ra_ap_syntax::{AstNode, NodeOrToken, SourceFile, SyntaxKind, SyntaxNode, Syn
 pub(crate) fn format_source_file(fmt: &Formatter, node: &SourceFile, mut emit: impl FnMut(Frag)) {
     let mut builder = Builder::new(fmt);
     let mut first = first_token(node.syntax());
-    if let Some(shebang) = first.clone().filter(|t| t.kind() == SyntaxKind::SHEBANG) {
-        // The token includes the line break
-        builder.push(fmt.text(shebang.text().trim_end(), Word));
-        first = next_token(&shebang);
-        // Pushed without a cursor, so the blank line after it is kept here
-        let newlines = count_newlines(&shebang) + newlines_after(&shebang);
-        let more = comment_follows(&shebang) || next_code_token(&shebang).is_some();
-        if newlines > 1 && more && fmt.config().blank_lines_upper_bound > 0 {
+    // Both include their last line break
+    while let Some(token) = first.clone().filter(|t| is_file_header(t.kind())) {
+        let text = token.text().trim_end();
+        builder.push(fmt.text_lines(text, Word));
+        first = next_token(&token);
+        // Pushed without a cursor, so the line breaks after it are placed here
+        let more = comment_follows(&token) || next_code_token(&token).is_some();
+        let newlines = u32::from(text.len() < token.text().len()) + newlines_after(&token);
+        if first.as_ref().is_some_and(|t| is_file_header(t.kind())) {
+            builder.push_newline();
+        } else if newlines > 1 && more && fmt.config().blank_lines_upper_bound > 0 {
             builder.push_blank_line();
         }
     }
@@ -65,6 +67,11 @@ pub(crate) fn format_source_file(fmt: &Formatter, node: &SourceFile, mut emit: i
     builder.flush_trivia();
     assert!(builder.cursor().is_none());
     emit(builder.into_frag());
+}
+
+/// `#!...` or `---` ... `---`
+fn is_file_header(kind: SyntaxKind) -> bool {
+    matches!(kind, SyntaxKind::SHEBANG | SyntaxKind::FRONTMATTER)
 }
 
 /// The caller places the leading comments and attributes

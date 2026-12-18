@@ -48,6 +48,12 @@ pub(crate) fn check_result(
             position(output_text, *b_offset)
         ));
     }
+    if input_steps.len() != output_steps.len() {
+        let (input_len, output_len) = (input_steps.len(), output_steps.len());
+        return Err(format!(
+            "the syntax tree differs: {input_len} steps in the input vs. {output_len} in the output"
+        ));
+    }
 
     let input_comments = comments(input);
     let output_comments = comments(output);
