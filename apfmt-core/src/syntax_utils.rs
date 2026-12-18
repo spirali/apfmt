@@ -121,6 +121,23 @@ pub(crate) fn is_brace_macro(expr: &ast::Expr) -> bool {
     macro_token_tree(expr).is_some_and(|tree| tree.l_curly_token().is_some())
 }
 
+/// `{ f }(a)`, `match x {}.y`: as a statement the leading block-like expression would end it, so
+/// it cannot be put in a block without parentheses
+pub(crate) fn starts_with_block_like(expr: &ast::Expr) -> bool {
+    let first = first_token(expr.syntax());
+    let mut node = expr.clone();
+    while let Some(child) = (node.syntax().children())
+        .filter_map(ast::Expr::cast)
+        .find(|child| first_token(child.syntax()) == first)
+    {
+        if child.is_block_like() || is_brace_macro(&child) {
+            return true;
+        }
+        node = child;
+    }
+    false
+}
+
 /// Ends its block with `;` (`trailing_semicolon`)
 pub(crate) fn is_jump_expr(node: &SyntaxNode) -> bool {
     matches!(

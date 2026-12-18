@@ -907,6 +907,95 @@ fn g() {}
 '''
 
 [[item]]
+id = 'closure-body-starts-with-block'
+name = 'A closure body starting with a block gets no braces'
+summary = 'rustfmt puts braces around a closure body that starts with a block-like expression, which then does not compile; apfmt keeps the body without them.'
+description = '''
+A closure body that does not fit on one line is put in braces (Style Guide). When the body starts with a block-like expression (`{ f }(a)`, `match x { ... }(a)`, `loop { ... }.x`), that expression would become a statement of its own in the braces, and the rest a separate expression: the code no longer compiles, or its meaning changes. rustfmt adds the braces anyway when the body is a chain, and leaves the line unformatted in other cases. apfmt never adds braces around such a body and breaks it without them: the block keeps the line of `|a|` and a chain breaks before its elements. The alternative, `({ f })(a)` in braces, would add parentheses that are not in the source.
+'''
+rationale = 'A formatter must not change valid code into invalid code.'
+level = "high"
+tags = ['closure', 'block']
+
+[item.style_guide]
+conforms = "unspecified"
+
+[[item.samples]]
+title = 'A chain whose root is a block'
+note = 'In the braces of rustfmt, `{ foo }` is a statement and does not compile.'
+edition = "2024"
+input = '''
+fn f() {
+    let d = Some(1).map(|a| { foo }(a).max(3).max(4).max(5).max(6).max(7).max(8).max(9).max(10));
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+fn f() {
+    let d = Some(1).map(|a| { foo }(a)
+        .max(3)
+        .max(4)
+        .max(5)
+        .max(6)
+        .max(7)
+        .max(8)
+        .max(9)
+        .max(10));
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn f() {
+    let d = Some(1).map(|a| {
+        { foo }(a)
+            .max(3)
+            .max(4)
+            .max(5)
+            .max(6)
+            .max(7)
+            .max(8)
+            .max(9)
+            .max(10)
+    });
+}
+'''
+
+[[item.samples]]
+title = 'A call of a block with statements'
+note = 'rustfmt leaves the line unformatted. apfmt breaks the block without adding braces.'
+edition = "2024"
+input = '''
+fn f() {
+    let c = Some(1).map(|a| {1 + 2; foo}(a));
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+fn f() {
+    let c = Some(1).map(|a| {
+        1 + 2;
+        foo
+    }(a));
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn f() {
+    let c = Some(1).map(|a| {1 + 2; foo}(a));
+}
+'''
+
+[[item]]
 id = 'single-arg-not-hugged'
 name = 'A single argument is not hugged when it fits on its own line'
 summary = 'When the only argument does not fit on the line of the call, apfmt puts it on its own line if it fits there; rustfmt hugs it and breaks its contents.'
