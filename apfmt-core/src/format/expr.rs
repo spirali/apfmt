@@ -19,7 +19,9 @@ use super::stmt::{
 };
 use super::ty::format_type;
 use super::{format_unsupported_kind, format_unsupported_with_attrs};
-use crate::comments::{comments_break_line_after, is_code_kind, is_comment_kind};
+use crate::comments::{
+    comments_break_line_after, is_code_kind, is_comment_kind, next_code_token, prev_code_token,
+};
 use crate::doc::{CLOSE_BRACE_DOC, OPEN_BRACE_DOC};
 use crate::format::common::format_lifetime;
 use crate::formatter::Edge::{BraceClose, BraceOpen, Comma, Operator, Tight, Word};
@@ -243,19 +245,36 @@ pub(super) fn format_range<R: RangeItem>(
     range: &R,
     format_bound: impl Fn(R::Bound) -> Frag,
 ) -> Frag {
+    let (start, end) = (range.start(), range.end());
+    let op = range_op(
+        fmt,
+        range.op_token().unwrap(),
+        start.is_some(),
+        end.is_some(),
+    );
     let mut builder = Builder::new(fmt);
-    if let Some(start) = range.start() {
+    if let Some(start) = start {
         builder.push(format_bound(start));
     }
-    let op = range.op_token().unwrap();
-    match range.end() {
-        Some(end) => {
-            builder.push_token(op, Tight);
-            builder.push(format_bound(end));
-        }
-        None => builder.push(fmt.postfix_token(op)),
+    builder.push(op);
+    if let Some(end) = end {
+        builder.push(format_bound(end));
     }
     builder.into_frag()
+}
+
+/// A range operator, spaced from a bound it would merge with (`1. ..`, `.. ..x`, as rustfmt);
+/// spaced like a word after it without an end (`2.. =>`)
+pub(super) fn range_op(fmt: &Formatter, op: SyntaxToken, has_start: bool, has_end: bool) -> Frag {
+    let start = has_start && prev_code_token(&op).is_some_and(|t| t.text().ends_with('.'));
+    let end = has_end && next_code_token(&op).is_some_and(|t| t.text().starts_with('.'));
+    let start = if start { Operator } else { Tight };
+    let end = match (has_end, end) {
+        (false, _) => Word,
+        (true, true) => Operator,
+        (true, false) => Tight,
+    };
+    fmt.token_with_edges(op, start, end)
 }
 
 /// `a..b` as a binary operator, broken before `..` (as rustfmt): `a` / `    ..b`; after a start of
@@ -265,7 +284,7 @@ fn format_range_expr(fmt: &Formatter, expr: RangeExpr) -> Frag {
         return format_range(fmt, &expr, |e| format_expr(fmt, e));
     };
     let start = format_expr(fmt, start);
-    let op = fmt.token(expr.op_token().unwrap(), Tight);
+    let op = range_op(fmt, expr.op_token().unwrap(), true, true);
     let end = format_expr(fmt, end);
     let chain = infix_chain(fmt, start.clone(), &[(op.clone(), end.clone())]);
     let short_start = short_first_operand(fmt, &start, &op, &end, fmt.config().tab_spaces);

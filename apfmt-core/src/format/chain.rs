@@ -195,8 +195,20 @@ fn postfix_chain_parts_then(fmt: &Formatter, expr: Expr, suffix: &Frag) -> Chain
         let suffix = Builder::concat(fmt, [root_suffix, suffix.clone()]);
         return ChainLayouts::new(chain_root_layouts(fmt, root_expr, &suffix));
     }
-    let root = chain_root_layouts(fmt, root_expr, &root_suffix);
+    let root = if root_suffix.is_empty() && ends_with_dot(&root_expr) {
+        // `0. .f()` would print as `0..f()`, a range
+        let expr = format_expr(fmt, root_expr);
+        let parens = [fmt.text("(", Open), expr, fmt.text(")", Close)];
+        HeadLayouts::other(Builder::concat(fmt, parens))
+    } else {
+        chain_root_layouts(fmt, root_expr, &root_suffix)
+    };
     postfix_chain_layouts(fmt, root, &elements, suffix)
+}
+
+/// A float literal without digits after its point (`1.`)
+fn ends_with_dot(expr: &Expr) -> bool {
+    matches!(expr, Expr::Literal(l) if l.token().text().ends_with('.'))
 }
 
 /// A root ending with an index is a chain itself, another one an expression

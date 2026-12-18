@@ -1,7 +1,7 @@
 //! Patterns
 
 use super::attr::format_with_attrs;
-use super::expr::format_range;
+use super::expr::{format_range, range_op};
 use super::expr_list::single_item_separator;
 use super::path::{format_name_ref, format_path};
 use super::{format_unsupported, format_unsupported_kind};
@@ -230,14 +230,13 @@ fn format_range_pat(fmt: &Formatter, pat: RangePat) -> Frag {
         return format_range(fmt, &pat, |p| format_pat(fmt, p));
     };
     let mut bounds = pat.syntax().children().filter_map(Pat::cast);
+    let start = bounds.next().unwrap();
+    let end = bounds.next();
     let mut builder = Builder::new(fmt);
-    builder.push(format_pat(fmt, bounds.next().unwrap()));
-    match bounds.next() {
-        Some(end) => {
-            builder.push_token(dots, Tight);
-            builder.push(format_pat(fmt, end));
-        }
-        None => builder.push(fmt.postfix_token(dots)),
+    builder.push(format_pat(fmt, start));
+    builder.push(range_op(fmt, dots, true, end.is_some()));
+    if let Some(end) = end {
+        builder.push(format_pat(fmt, end));
     }
     builder.into_frag()
 }

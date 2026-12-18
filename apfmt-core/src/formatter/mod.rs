@@ -187,8 +187,7 @@ impl<'a> Formatter<'a> {
         Frag::new(self.token_node(token.clone()), start, end, Some(token))
     }
 
-    /// `?` or a `..` without an end: tight in front, spaced like a word after it (`x? as u8`, `2..
-    /// =>`)
+    /// `?`: tight in front, spaced like a word after it (`x? as u8`)
     pub fn postfix_token(&self, token: SyntaxToken) -> Frag {
         self.token_with_edges(token, Edge::Tight, Edge::Word)
     }

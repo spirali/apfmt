@@ -22,6 +22,7 @@
 - In `macro_rules!`, the braces around a token tree or an undeclared metavariable (`{ $t }` with `$t:tt`) are no longer removed from match arms and closure bodies: `$t` may be `;`, and the macro would no longer compile.
 - The comma of a `cfg_attr` with no attributes (`#[cfg_attr(FALSE,)]`) is no longer removed
 - Default values for struct fields (unstable feature `default_field_values`) are no longer dropped
+- Adjacent dots are no longer merged into other tokens: `1. ..` and `.. ..` keep their space, and `0. .f()` becomes `(0.).f()`, as in rustfmt
 
 ## 0.2.0 (2026-12-14)
 
