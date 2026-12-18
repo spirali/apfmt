@@ -99,6 +99,22 @@ fn is_optional_block(node: &SyntaxNode, placeholders: &Placeholders) -> bool {
         })
 }
 
+/// `(1.).f()`: the formatter adds the parentheses to `1. .f()`, which would print as `1..f()`
+fn is_parenthesized_dot_float_receiver(node: &SyntaxNode) -> bool {
+    let Some(paren) = ast::ParenExpr::cast(node.clone()) else {
+        return false;
+    };
+    let is_dot_float =
+        matches!(paren.expr(), Some(ast::Expr::Literal(l)) if l.token().text().ends_with('.'));
+    let is_receiver = node.parent().is_some_and(|p| {
+        matches!(
+            p.kind(),
+            SyntaxKind::METHOD_CALL_EXPR | SyntaxKind::FIELD_EXPR | SyntaxKind::AWAIT_EXPR
+        ) && p.first_child().as_ref() == Some(node)
+    });
+    is_dot_float && is_receiver && paren.attrs().next().is_none()
+}
+
 /// Preorder, without trivia and trailing commas, with source offsets
 fn steps(file: &SourceFile, edition: Edition) -> Vec<(Step, TextSize)> {
     let mut out = Vec::new();
@@ -161,7 +177,9 @@ fn push_steps(
                 transparent.push(node);
             }
             WalkEvent::Enter(NodeOrToken::Node(node))
-                if is_empty_where_clause(&node) || is_empty_type_bound_list(&node) =>
+                if is_empty_where_clause(&node)
+                    || is_empty_type_bound_list(&node)
+                    || is_parenthesized_dot_float_receiver(&node) =>
             {
                 transparent.push(node);
             }
@@ -514,6 +532,14 @@ mod tests {
         let input = "trait A: {}\nfn f<'a:, T: = u8>() where T: {}";
         let output = "trait A {}\nfn f<'a, T = u8>()\nwhere\n    T:,\n{}";
         assert!(check_result_test(input, output).is_ok());
+    }
+
+    #[test]
+    fn parenthesized_dot_float_receiver_passes() {
+        let input = "fn f() { 0. .g(); 1. .0; }";
+        let output = "fn f() {\n    (0.).g();\n    (1.).0;\n}";
+        assert!(check_result_test(input, output).is_ok());
+        assert!(check_result_test("fn f() { 0.5.g(); }", "fn f() { (0.5).g(); }").is_err());
     }
 
     #[test]
