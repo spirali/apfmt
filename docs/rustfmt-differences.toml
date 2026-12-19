@@ -671,13 +671,13 @@ display_lines = [2, 6]
 [[item]]
 id = 'macro-trailing-commas'
 name = 'Trailing commas in macro arguments'
-summary = 'In the arguments of `vec!` and the format-string macros (`assert_eq!`, `println!`, ...), apfmt adds a trailing comma to broken nested lists and removes it from lists on one line; rustfmt does neither. In other macros both keep the commas of the source.'
+summary = 'In the arguments of macros known to take expressions (`vec!`, `assert_eq!`, `println!`, ...), apfmt adds a trailing comma to broken nested lists and removes it from lists on one line; rustfmt does neither. In other macros both keep the commas of the source.'
 description = '''
-A broken list (call arguments, struct literal fields, array elements) nested in the arguments of `vec!` or a format-string macro (`assert!`, `assert_eq!`, `println!`, `format!`, `write!`, `panic!`, the `log` macros, ...) gets a trailing comma, as the Style Guide asks for any broken list. rustfmt omits it inside macro calls.
+A broken list (call arguments, struct literal fields, array elements) nested in the arguments of a macro known to take expressions gets a trailing comma, as the Style Guide asks for any broken list. rustfmt omits it inside macro calls.
 
 A list on one line has no trailing comma (Style Guide). When a list in macro arguments has a trailing comma and fits on one line, rustfmt keeps the comma.
 
-These macros take expressions, so a comma in a nested list is always valid. Another macro may match the commas of its arguments literally (a matcher `[$a:expr]` does not match `[x,]`), so there apfmt keeps the trailing commas of nested calls, arrays and tuples as in the source, as rustfmt does. Changing them could make the code fail to compile or change what it expands to.
+The known macros are `vec!`, `dbg!`, the format-string macros (`assert!`, `assert_eq!`, `println!`, `format!`, `write!`, `panic!`, the `log` macros, ...) and `anyhow`'s `anyhow!`, `bail!` and `format_err!`, plus those named in the `expr_macros` option. They take expressions, so a comma in a nested list is always valid. Another macro may match the commas of its arguments literally (a matcher `[$a:expr]` does not match `[x,]`), so there apfmt keeps the trailing commas of nested calls, arrays and tuples as in the source, as rustfmt does. Changing them could make the code fail to compile or change what it expands to.
 
 The last argument of the macro call itself keeps the trailing comma of the source in both formatters, because the macro might not accept one, or might require it.
 '''

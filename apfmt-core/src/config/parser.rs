@@ -54,12 +54,13 @@ struct TomlConfig {
     trailing_comment_align_threshold: Option<u32>,
     overflow_line_penalty: Option<u32>,
     normalize_comment_sigil_spacing: Option<bool>,
+    expr_macros: Option<Vec<String>>,
     /// The options that apfmt does not have
     #[serde(flatten)]
     unknown: Table,
 }
 
-fn set_value<T: Copy>(out: &mut T, v: Option<T>) {
+fn set_value<T>(out: &mut T, v: Option<T>) {
     if let Some(v) = v {
         *out = v;
     }
@@ -135,6 +136,7 @@ impl TomlConfig {
             &mut config.normalize_comment_sigil_spacing,
             self.normalize_comment_sigil_spacing,
         );
+        set_value(&mut config.expr_macros, self.expr_macros.clone());
         set_value(&mut config.edition, self.edition.map(|e| e.0));
         set_value(
             &mut config.disable_all_formatting,
@@ -319,11 +321,12 @@ mod tests {
     fn apfmt_options() {
         let config = apply(
             "trailing_comment_align_threshold = 0\nnormalize_comment_sigil_spacing = true\n\
-             overflow_line_penalty = 5\n",
+             overflow_line_penalty = 5\nexpr_macros = [\"check\", \"my_assert\"]\n",
         );
         assert_eq!(config.trailing_comment_align_threshold, 0);
         assert_eq!(config.overflow_line_penalty, 5);
         assert!(config.normalize_comment_sigil_spacing);
+        assert_eq!(config.expr_macros, ["check", "my_assert"]);
     }
 
     #[test]

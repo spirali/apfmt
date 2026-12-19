@@ -64,6 +64,7 @@ All options can be set in both `rustfmt.toml` and `apfmt.toml`. Options that `ap
 | `trailing_comment_align_threshold` | `40` | Trailing comments of list items are aligned, except after a few widest items separated from the others by a gap of more than this number of columns; `0` disables the alignment |
 | `overflow_line_penalty` | `20` | Cost of a line exceeding `max_width`, in columns of overflow |
 | `normalize_comment_sigil_spacing` | `false` | Put a space after the opening of a comment: `//a` → `// a`, `/*a*/` → `/* a */` |
+| `expr_macros` | `[]` | Names of macros whose arguments are expressions, added to the known ones (`vec`, `dbg`, the format-string macros such as `assert_eq` or `println`, `anyhow`, `bail`, `format_err`): the lists nested in their arguments get a trailing comma when broken and none on one line. In other macros these commas are kept as in the source, since the macro may match them. A name matches the last segment of the macro path |
 
 ## License
 

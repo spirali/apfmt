@@ -85,6 +85,9 @@ pub struct Config {
     pub overflow_line_penalty: u32,
     /// `//a` -> `// a`, `/*a*/` -> `/* a */`; off by default, as rustfmt leaves comments alone
     pub normalize_comment_sigil_spacing: bool,
+    /// Macros taking expressions, besides the known ones: the trailing commas of the lists in their
+    /// arguments are normalized
+    pub expr_macros: Vec<String>,
     pub newline_style: NewlineStyle,
     pub edition: Edition,
     /// rustfmt's `disable_all_formatting`; the caller outputs the source unchanged
@@ -121,6 +124,7 @@ impl Default for Config {
             trailing_comment_align_threshold: 40,
             overflow_line_penalty: 20,
             normalize_comment_sigil_spacing: false,
+            expr_macros: Vec::new(),
             newline_style: NewlineStyle::Auto,
             edition: Edition::CURRENT,
             disable_all_formatting: false,

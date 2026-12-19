@@ -4,7 +4,7 @@ use super::chain::{is_chain_call, operand_chain, operator_chain_parts};
 use super::closure::closure_layouts;
 use super::expr::{format_expr, unary_operand};
 use super::macros::{is_array_macro, is_copied_macro, is_list_macro, macro_argument_count};
-use crate::comments::{prev_code_token, starts_on_line_of_previous_token};
+use crate::comments::starts_on_line_of_previous_token;
 use crate::doc::WeakPreference;
 use crate::format::common::format_repeat;
 use crate::formatter::{Formatter, Frag};
@@ -13,11 +13,11 @@ use crate::layout::list::TrailingSeparator;
 use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListItem, ListLayout, Overflow, delimited_list, list_items_cast,
 };
-use crate::syntax_utils::{first_token, last_token};
+use crate::syntax_utils::first_token;
 use crate::syntax_utils::{has_attrs, is_brace_macro};
 use crate::utils::with_is_last;
 use ra_ap_syntax::ast::{ArgList, ArrayExpr, CallExpr, Expr, HasArgList, LiteralKind, TupleExpr};
-use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode};
+use ra_ap_syntax::{AstNode, SyntaxNode};
 
 /// A single argument that can start on the line of `(` and end on the line of `)`: the Style
 /// Guide's combinable expressions, also behind operators as rustfmt does (`f(&[` / `...` / `])`)
@@ -360,7 +360,7 @@ pub(super) fn format_expr_item(fmt: &Formatter, expr: Expr) -> ExprItem {
 }
 
 /// Call arguments, tuple fields or array elements: flat within `width`, otherwise one per line or
-/// filled; in macro arguments with the trailing comma of the source (as rustfmt)
+/// filled; with the trailing separator of the source where `keeps_source_trailing_separators`
 pub(super) fn format_expr_list(
     fmt: &Formatter,
     node: &SyntaxNode,
@@ -414,20 +414,10 @@ pub(super) fn format_expr_list(
         });
     }
     let mut layout = refine(ListLayout::tall(flat).fill_if(is_fillable_list(fmt, &exprs, &items)));
-    if fmt.keeps_source_trailing_commas() {
-        layout = layout.trailing_separator(source_trailing_comma(node));
+    if fmt.keeps_source_trailing_separators() {
+        layout = layout.trailing_separator(TrailingSeparator::as_in_source(node));
     }
     delimited_list(fmt, delims, &items, layout)
-}
-
-/// Kept as in the source, on a single line too
-pub(super) fn source_trailing_comma(node: &SyntaxNode) -> TrailingSeparator {
-    let last = last_token(node).unwrap();
-    if prev_code_token(&last).is_some_and(|t| t.kind() == SyntaxKind::COMMA) {
-        TrailingSeparator::Required
-    } else {
-        TrailingSeparator::Omitted
-    }
 }
 
 pub(super) fn format_arg_list(fmt: &Formatter, arg_list: ArgList) -> Frag {
@@ -462,13 +452,22 @@ pub(super) fn single_item_separator(items: usize) -> TrailingSeparator {
 
 /// `[a, b, c]` laid out as call arguments within `array_width`, or `[value; len]`
 pub(super) fn format_array_expr(fmt: &Formatter, expr: ArrayExpr) -> Frag {
+    format_array(fmt, expr, |layout| layout)
+}
+
+/// As `format_array_expr`, the layout of the elements changed by `refine`
+pub(super) fn format_array(
+    fmt: &Formatter,
+    expr: ArrayExpr,
+    refine: impl FnOnce(ListLayout) -> ListLayout,
+) -> Frag {
     let Some(semicolon) = expr.semicolon_token() else {
         return format_expr_list(
             fmt,
             expr.syntax(),
             &Delimiters::brackets_of(expr.syntax()),
             fmt.config().array_width,
-            |layout| layout,
+            refine,
         );
     };
     let mut exprs = expr.exprs();

@@ -689,6 +689,16 @@ pub(crate) enum TrailingSeparator {
 }
 
 impl TrailingSeparator {
+    /// The `,` in front of the closing delimiter of `list` if there is one, on a single line too
+    pub fn as_in_source(list: &SyntaxNode) -> Self {
+        let last = last_token(list).unwrap();
+        if prev_code_token(&last).is_some_and(|t| t.kind() == SyntaxKind::COMMA) {
+            TrailingSeparator::Required
+        } else {
+            TrailingSeparator::Omitted
+        }
+    }
+
     fn comma_when_broken(self) -> bool {
         matches!(
             self,
