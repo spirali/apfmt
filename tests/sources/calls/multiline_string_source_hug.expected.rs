@@ -37,7 +37,7 @@ SELECT * FROM t
     let expected = str![[
         r#"
 Usage: example
-"#,
+"#
     ]];
     query(
         // comment

@@ -4,17 +4,17 @@ use super::attr::format_cfg_predicate;
 use super::common::format_name;
 use super::control::format_match_arm_list;
 use super::expr::{format_expr, plain_stmt_list, single_line_block_expr};
-use super::expr_list::{format_array_expr, format_expr_list, is_simple_expr};
+use super::expr_list::{format_array_expr, format_expr_list, is_simple_expr, source_trailing_comma};
 use super::format_reindented;
 use super::item::format_item_list;
 use super::pat::pat_layouts;
 use super::path::format_path;
 use super::stmt::format_transcriber_block;
-use crate::comments::{has_comments, is_code_kind, prev_code_token};
+use crate::comments::{has_comments, is_code_kind};
 use crate::formatter::Edge::{BraceClose, BraceOpen, Close, Open, Operator, Tight, Word};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::head::HeadLayouts;
-use crate::layout::list::{Delimiters, TrailingSeparator};
+use crate::layout::list::Delimiters;
 use crate::syntax_utils::{
     MacroArgs, MacroRule, macro_rules_rules, macro_token_tree, parse_cfg_predicate,
     parse_macro_args, parse_transcriber,
@@ -46,8 +46,7 @@ fn format_token_tree(fmt: &Formatter, call: &MacroCall) -> Frag {
     let parsed = fmt.format_reparsed(
         |placeholders| parse_macro_args(tree, edition, placeholders),
         |args| match args {
-            MacroArgs::List(args) => {
-                let trailing = source_trailing_comma(args.syntax());
+            MacroArgs::List(args) => fmt.with_source_trailing_commas(!takes_exprs(call), || {
                 format_expr_list(
                     fmt,
                     args.syntax(),
@@ -55,10 +54,11 @@ fn format_token_tree(fmt: &Formatter, call: &MacroCall) -> Frag {
                     fmt.config().fn_call_width,
                     |layout| {
                         let lines = format_string_lines(call, &args);
+                        let trailing = source_trailing_comma(args.syntax());
                         layout.trailing_separator(trailing).lines_if(lines)
                     },
                 )
-            }
+            }),
             MacroArgs::Array(array) => format_bracket_args(fmt, call, array),
             MacroArgs::CfgArms(arms) => {
                 format_match_arm_list(fmt, &arms, |pat| cfg_arm_predicate_layouts(fmt, pat))
@@ -205,35 +205,35 @@ fn format_string_lines(call: &MacroCall, args: &ArgList) -> Option<Vec<usize>> {
     Some(lines.into_iter().filter(|&n| n > 0).collect())
 }
 
-fn has_trailing_comma(node: &SyntaxNode) -> bool {
-    prev_code_token(&last_token(node).unwrap()).is_some_and(|t| t.kind() == SyntaxKind::COMMA)
-}
-
-/// Kept as in the source, on a single line too: the macro may reject or require it (as rustfmt)
-fn source_trailing_comma(node: &SyntaxNode) -> TrailingSeparator {
-    if has_trailing_comma(node) {
-        TrailingSeparator::Required
-    } else {
-        TrailingSeparator::Omitted
-    }
-}
-
 /// Laid out as an array; `vec!` gets a trailing comma when broken, another macro keeps the source
 /// one
 fn format_bracket_args(fmt: &Formatter, call: &MacroCall, array: ArrayExpr) -> Frag {
-    let is_vec =
-        (call.path().and_then(|p| p.segment())).is_some_and(|s| s.syntax().text() == "vec");
-    if is_vec || array.semicolon_token().is_some() {
-        return format_array_expr(fmt, array);
-    }
-    let trailing = source_trailing_comma(array.syntax());
-    format_expr_list(
-        fmt,
-        array.syntax(),
-        &Delimiters::brackets_of(array.syntax()),
-        fmt.config().array_width,
-        |layout| layout.trailing_separator(trailing),
-    )
+    let is_vec = macro_name(call).as_deref() == Some("vec");
+    fmt.with_source_trailing_commas(!takes_exprs(call), || {
+        if is_vec || array.semicolon_token().is_some() {
+            return format_array_expr(fmt, array);
+        }
+        format_expr_list(
+            fmt,
+            array.syntax(),
+            &Delimiters::brackets_of(array.syntax()),
+            fmt.config().array_width,
+            |layout| layout.trailing_separator(source_trailing_comma(array.syntax())),
+        )
+    })
+}
+
+/// `vec!` and the format-string macros take expressions, so the trailing commas of the lists in
+/// their arguments are normalized; another macro may match them literally (`[$a:expr]`)
+fn takes_exprs(call: &MacroCall) -> bool {
+    macro_name(call).is_some_and(|name| {
+        name == "vec" || FORMAT_STRING_MACROS.iter().any(|(m, _)| name == *m)
+    })
+}
+
+/// The last segment of the path
+fn macro_name(call: &MacroCall) -> Option<String> {
+    Some(call.path()?.segment()?.syntax().text().to_string())
 }
 
 /// From the commas outside nested delimiters, so it may be more (closure parameters, generics);
