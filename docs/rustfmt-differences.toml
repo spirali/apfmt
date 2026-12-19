@@ -671,15 +671,17 @@ display_lines = [2, 6]
 [[item]]
 id = 'macro-trailing-commas'
 name = 'Trailing commas in macro arguments'
-summary = 'apfmt adds a trailing comma to broken lists nested in macro arguments and removes it from lists on one line; rustfmt does neither.'
+summary = 'In the arguments of `vec!` and the format-string macros (`assert_eq!`, `println!`, ...), apfmt adds a trailing comma to broken nested lists and removes it from lists on one line; rustfmt does neither. In other macros both keep the commas of the source.'
 description = '''
-A broken list (call arguments, struct literal fields, array elements) nested in macro arguments gets a trailing comma, as the Style Guide asks for any broken list. rustfmt omits it inside macro calls.
-
-The last argument of the macro call itself gets no trailing comma in either formatter, because the macro might not accept one. A nested list is parsed as an expression, so a comma there is always valid.
+A broken list (call arguments, struct literal fields, array elements) nested in the arguments of `vec!` or a format-string macro (`assert!`, `assert_eq!`, `println!`, `format!`, `write!`, `panic!`, the `log` macros, ...) gets a trailing comma, as the Style Guide asks for any broken list. rustfmt omits it inside macro calls.
 
 A list on one line has no trailing comma (Style Guide). When a list in macro arguments has a trailing comma and fits on one line, rustfmt keeps the comma.
+
+These macros take expressions, so a comma in a nested list is always valid. Another macro may match the commas of its arguments literally (a matcher `[$a:expr]` does not match `[x,]`), so there apfmt keeps the trailing commas of nested calls, arrays and tuples as in the source, as rustfmt does. Changing them could make the code fail to compile or change what it expands to.
+
+The last argument of the macro call itself keeps the trailing comma of the source in both formatters, because the macro might not accept one, or might require it.
 '''
-rationale = 'A nested list is an ordinary expression, so its comma is always valid, and the Style Guide treats it like any other list.'
+rationale = 'In the arguments of a macro that takes expressions, a nested list is an ordinary expression, so its comma is always valid, and the Style Guide treats it like any other list. Another macro sees only tokens, so its commas are left alone.'
 level = "high"
 tags = ['macro', 'comma']
 
@@ -753,6 +755,25 @@ versions = ['rustfmt-2024', 'rustfmt-2027']
 output = '''
 fn main() {
     assert_eq!(req_ver, RequestedVersion::Latest(ReleaseChannel::Canary,));
+}
+'''
+display_lines = [2, 2]
+
+[[item.samples]]
+title = 'Another macro keeps the commas'
+edition = "2024"
+input = '''
+fn main() {
+    zip!([a,], z, p, [x]);
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt', 'rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn main() {
+    zip!([a,], z, p, [x]);
 }
 '''
 display_lines = [2, 2]

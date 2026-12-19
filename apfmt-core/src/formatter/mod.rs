@@ -66,6 +66,8 @@ pub(crate) struct Formatter<'a> {
     placeholders: RefCell<Placeholders>,
     /// Of the nodes parsed again that are being formatted, the innermost last
     reparse_origins: RefCell<Vec<ReparseOrigin>>,
+    /// Inside the arguments of a macro call, which may match the trailing commas literally
+    keep_source_trailing_commas: Cell<bool>,
 }
 
 impl<'a> Formatter<'a> {
@@ -78,6 +80,7 @@ impl<'a> Formatter<'a> {
             placed: RefCell::new(FxHashSet::default()),
             placeholders: RefCell::new(Placeholders::default()),
             reparse_origins: RefCell::new(Vec::new()),
+            keep_source_trailing_commas: Cell::new(false),
         }
     }
 
@@ -144,6 +147,17 @@ impl<'a> Formatter<'a> {
             placeholders.remove(token);
         }
         Some(frag)
+    }
+
+    pub fn with_source_trailing_commas<T>(&self, keep: bool, format: impl FnOnce() -> T) -> T {
+        let outer = self.keep_source_trailing_commas.replace(keep);
+        let result = format();
+        self.keep_source_trailing_commas.set(outer);
+        result
+    }
+
+    pub fn keeps_source_trailing_commas(&self) -> bool {
+        self.keep_source_trailing_commas.get()
     }
 
     pub fn can_reparse<N>(
