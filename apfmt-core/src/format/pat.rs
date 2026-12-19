@@ -6,6 +6,7 @@ use super::expr_list::single_item_separator;
 use super::path::{format_name_ref, format_path};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{comment_follows, has_comments, is_code_kind};
+use crate::config::MatchArmLeadingPipes;
 use crate::format::common::format_name;
 use crate::formatter::Edge::{Comma, Operator, Tight, Word};
 use crate::formatter::{Builder, Formatter, Frag, NextLine};
@@ -129,13 +130,10 @@ fn format_paren_pat(fmt: &Formatter, pat: ParenPat) -> Frag {
     Delimiters::parens_of(pat.syntax()).enclose(fmt, inner)
 }
 
-/// `A | B`, broken before every `|` without indentation; a leading `|` is dropped (Style Guide)
+/// `A | B`, broken before every `|` without indentation
 fn format_or_pat(fmt: &Formatter, pat: OrPat) -> Frag {
-    // The comments after a dropped `|` would have no place
-    let leading = first_token(pat.syntax()).filter(|t| t.kind() == SyntaxKind::PIPE);
-    if leading.is_some_and(|pipe| comment_follows(&pipe)) {
-        return format_unsupported(fmt, pat.syntax(), "a comment after a leading `|`");
-    }
+    // Leading pipes are handled in `format_pat`.
+
     let (first, rest) = operator_chain(fmt, pat.syntax(), SyntaxKind::PIPE, |node| {
         format_pat(fmt, Pat::cast(node).unwrap())
     });
@@ -242,7 +240,32 @@ fn format_range_pat(fmt: &Formatter, pat: RangePat) -> Frag {
 }
 
 pub(super) fn format_pat(fmt: &Formatter, pat: Pat) -> Frag {
-    match pat {
+    let mut builder = Builder::new(fmt);
+
+    let match_arm_leading_pipes = if let Some(parent) = pat.syntax().parent()
+        && parent.kind() == SyntaxKind::MATCH_ARM
+    {
+        fmt.config().match_arm_leading_pipes
+    } else {
+        MatchArmLeadingPipes::Never
+    };
+
+    let leading_pipe = first_token(pat.syntax()).filter(|t| t.kind() == SyntaxKind::PIPE);
+    match (match_arm_leading_pipes, leading_pipe) {
+        (MatchArmLeadingPipes::Never, Some(leading_pipe)) if comment_follows(&leading_pipe) => {
+            // The comments after a dropped `|` would have no place
+            return format_unsupported(fmt, pat.syntax(), "a comment after a leading `|`");
+        }
+        (MatchArmLeadingPipes::Always | MatchArmLeadingPipes::Preserve, Some(leading_pipe)) => {
+            builder.push_token(leading_pipe, Operator);
+        }
+        (MatchArmLeadingPipes::Always, None) => {
+            builder.push(fmt.text("|", Operator));
+        }
+        _ => {}
+    }
+
+    builder.push(match pat {
         Pat::IdentPat(pat) => format_ident_pat(fmt, pat),
         Pat::WildcardPat(pat) => fmt.token(pat.underscore_token().unwrap(), Word),
         Pat::TuplePat(pat) => format_tuple_pat(fmt, pat),
@@ -257,7 +280,9 @@ pub(super) fn format_pat(fmt: &Formatter, pat: Pat) -> Frag {
         Pat::RestPat(pat) => format_rest_pat(fmt, pat),
         Pat::RangePat(pat) => format_range_pat(fmt, pat),
         pat => format_unsupported_kind(fmt, pat.syntax()),
-    }
+    });
+
+    builder.into_frag()
 }
 
 #[cfg(test)]

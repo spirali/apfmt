@@ -10,6 +10,7 @@
 
 - The option `fn_single_line` (default `false`).
 - The option `brace_style` (default `"SameLineWhere"`).
+- The option `match_arm_leading_pipes` (default `"Never"`)
 
 ### Fixed
 

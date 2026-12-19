@@ -48,6 +48,7 @@ All options can be set in both `rustfmt.toml` and `apfmt.toml`. Options that `ap
 | `short_array_element_width_threshold` | `10` | Maximal width of simple call arguments and array elements that are filled on lines instead of one per line; `0` disables filling |
 | `trailing_semicolon` | `true` | Put `;` after a `return`, `break` or `continue` ending a block |
 | `match_block_trailing_comma` | `false` | Put `,` after a match arm whose body is a block |
+| `match_arm_leading_pipes` | `"Never"` | Whether patterns in match arms should have a leading pipe `|`: `"Never"`, "`Always`" or `"Preserve"` (only where they're already present in the source) |
 | `fn_single_line` | `false` | Put a function whose body is a single statement or expression on a single line: `fn f() -> u32 { 1 }` |
 | `brace_style` | `"SameLineWhere"` | Where the `{` of an item body (function, struct, enum, trait, impl, module, extern block) goes: `"SameLineWhere"` (on its own line after a `where` clause or a broken head), `"AlwaysNextLine"` (always on its own line, unless the body is empty) or `"PreferSameLine"` (always on the last line of the head) |
 | `newline_style` | `"Auto"` | Line endings: `"Auto"` (as the first line of the source), `"Native"`, `"Unix"` or `"Windows"` |

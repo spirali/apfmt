@@ -6,7 +6,7 @@ use serde::Deserialize;
 use toml::{Table, Value};
 
 use crate::Error::GenericError;
-use crate::config::{BraceStyle, Config, NewlineStyle};
+use crate::config::{BraceStyle, Config, MatchArmLeadingPipes, NewlineStyle};
 
 /// Applies the config file at `path` to `cfg`. In a rustfmt file (a name ending with
 /// `rustfmt.toml`), unknown options are ignored; in an apfmt one, they are an error.
@@ -43,6 +43,7 @@ struct TomlConfig {
     short_array_element_width_threshold: Option<u32>,
     trailing_semicolon: Option<bool>,
     match_block_trailing_comma: Option<bool>,
+    match_arm_leading_pipes: Option<MatchArmLeadingPipesSetting>,
     fn_single_line: Option<bool>,
     brace_style: Option<BraceStyleSetting>,
     newline_style: Option<NewlineStyleSetting>,
@@ -117,6 +118,10 @@ impl TomlConfig {
         set_value(
             &mut config.match_block_trailing_comma,
             self.match_block_trailing_comma,
+        );
+        set_value(
+            &mut config.match_arm_leading_pipes,
+            self.match_arm_leading_pipes.map(|s| s.0),
         );
         set_value(&mut config.fn_single_line, self.fn_single_line);
         set_value(&mut config.brace_style, self.brace_style.map(|s| s.0));
@@ -216,6 +221,27 @@ impl TryFrom<String> for NewlineStyleSetting {
         .find(|(name, _)| name.eq_ignore_ascii_case(&s))
         .map(|(_, style)| NewlineStyleSetting(style))
         .ok_or(r#"expected "Auto", "Native", "Unix" or "Windows""#)
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(try_from = "String")]
+struct MatchArmLeadingPipesSetting(MatchArmLeadingPipes);
+
+impl TryFrom<String> for MatchArmLeadingPipesSetting {
+    type Error = &'static str;
+
+    /// Ignoring the case like rustfmt does
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        [
+            ("Always", MatchArmLeadingPipes::Always),
+            ("Never", MatchArmLeadingPipes::Never),
+            ("Preserve", MatchArmLeadingPipes::Preserve),
+        ]
+        .into_iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(&s))
+        .map(|(_, setting)| MatchArmLeadingPipesSetting(setting))
+        .ok_or(r#"expected "Always", "Never" or "Preserve""#)
     }
 }
 
