@@ -191,6 +191,11 @@ pub(crate) struct Renderer<'a> {
 
 impl<'a> Renderer<'a> {
     pub fn render(&mut self, content: Content) {
+        let (factor, indentation) = if self.resolver.config.hard_tabs {
+            (self.resolver.config.tab_spaces, '\t')
+        } else {
+            (1, ' ')
+        };
         for (leaf, indent) in self.resolver.leaves(content) {
             match leaf {
                 Content::Text(t) => {
@@ -200,8 +205,8 @@ impl<'a> Renderer<'a> {
                     // The indentation of a new line is written with its first text
                     if self.fresh {
                         self.fresh = false;
-                        for _ in 0..indent {
-                            self.out.push(' ');
+                        for _ in 0..(indent / factor) {
+                            self.out.push(indentation);
                         }
                     }
                     self.out.push_str(s);
