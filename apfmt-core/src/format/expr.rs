@@ -416,6 +416,17 @@ pub(super) fn plain_stmt_list(block: &BlockExpr) -> Option<StmtList> {
     (first_token(block.syntax()) == stmt_list.l_curly_token()).then_some(stmt_list)
 }
 
+/// `{ #![attr] ... }`: keeps the braces around it, without them (a match arm, a closure body) its
+/// inner attributes would be attributes on an expression
+pub(super) fn is_block_with_inner_attrs(expr: &Expr) -> bool {
+    let Expr::BlockExpr(block) = expr else {
+        return false;
+    };
+    block
+        .stmt_list()
+        .is_some_and(|list| list.attrs().next().is_some())
+}
+
 /// Nested plain blocks each holding just the next one, `{ { expr } }`: the outer braces are removed
 /// (as in rustfmt)
 pub(super) struct NestedPlainBlocks {
@@ -433,6 +444,7 @@ impl NestedPlainBlocks {
         let mut nested = false;
         while let Some(Expr::BlockExpr(next)) = single_line_block_expr(&inner)
             && plain_stmt_list(&next).is_some()
+            && !is_block_with_inner_attrs(&Expr::BlockExpr(next.clone()))
         {
             inner = next;
             nested = true;

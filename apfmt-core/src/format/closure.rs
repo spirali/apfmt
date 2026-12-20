@@ -4,7 +4,7 @@ use super::attr::debug_assert_attrs_placed;
 use super::control::match_expr_layouts;
 use super::expr::{
     NestedPlainBlocks, format_added_braces, format_block_or_inline, format_expr,
-    inline_and_broken_block, plain_stmt_list, single_line_block_expr,
+    inline_and_broken_block, is_block_with_inner_attrs, plain_stmt_list, single_line_block_expr,
 };
 use super::generics::format_for_binder;
 use super::item::closure_header_layouts;
@@ -37,7 +37,10 @@ fn closure_body(fmt: &Formatter, expr: &ClosureExpr) -> ClosureBody {
     }
     let blocks = NestedPlainBlocks::of(block.clone());
     match single_line_block_expr(&blocks.inner) {
-        Some(inner) if !may_be_statement(&inner, &fmt.placeholders()) => {
+        Some(inner)
+            if !may_be_statement(&inner, &fmt.placeholders())
+                && !is_block_with_inner_attrs(&inner) =>
+        {
             ClosureBody::InBraces(blocks, inner)
         }
         _ if blocks.inner != block => ClosureBody::InnerBlock(blocks),

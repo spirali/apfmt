@@ -207,8 +207,8 @@ fn stmt_list_lines(
     };
     let tail = stmt_list.tail_expr().map(|expr| {
         let node = expr.syntax().clone();
-        let loop_semicolon = trailing_semicolon
-            && takes_loop_semicolon(stmt_list, &expr, fmt.config().edition);
+        let loop_semicolon =
+            trailing_semicolon && takes_loop_semicolon(stmt_list, &expr, fmt.config().edition);
         let tail = last_expr
             .take()
             .unwrap_or_else(|| format_expr_at(fmt, expr, ExprPosition::Tail));
