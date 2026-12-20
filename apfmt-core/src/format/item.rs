@@ -704,7 +704,7 @@ fn format_rename(fmt: &Formatter, rename: Rename) -> Frag {
 }
 
 /// On a single line if it fits, otherwise filled (Style Guide). With a nested import (`b::{c, d}`),
-/// always broken and every item containing `::` alone on its line.
+/// always broken and every item containing `::` or a list alone on its line.
 fn format_use_tree_list(fmt: &Formatter, list: UseTreeList) -> Frag {
     let trees = list_items_cast(list.syntax(), |t: UseTree| t);
     let has_nested_list = trees.iter().any(|t| t.frag.use_tree_list().is_some());
@@ -712,11 +712,12 @@ fn format_use_tree_list(fmt: &Formatter, list: UseTreeList) -> Frag {
         .iter()
         .map(|tree| {
             let own_line = has_nested_list
-                && tree
-                    .frag
-                    .syntax()
-                    .descendants_with_tokens()
-                    .any(|e| e.kind() == SyntaxKind::COLON2);
+                && (tree.frag.use_tree_list().is_some()
+                    || tree
+                        .frag
+                        .syntax()
+                        .descendants_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::COLON2));
             tree.map(|t| format_use_tree(fmt, t.clone()))
                 .own_line_if(own_line)
         })

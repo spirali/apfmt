@@ -359,6 +359,52 @@ fn main() {
 display_lines = [2, 2]
 
 [[item]]
+id = 'empty-use-list-kept'
+name = 'An empty import list after a path is kept'
+summary = 'apfmt keeps `use a::{};`, which imports `a`; rustfmt removes it, which can break the code.'
+description = '''
+`use m::Tr::{};` imports the trait `Tr` (without a name to refer to it), so its methods can be called. rustfmt removes every empty import list, as the Style Guide asks, and the code no longer compiles. apfmt keeps an empty list that a path comes before, also nested (`a::{b::{}}`, the `{}` of `a::{c, {}}`), and removes only those without a path (`use {};`, `use ::{};`).
+'''
+rationale = 'A formatter must not change what the code means, and whether a path names a trait cannot be known from the syntax.'
+level = "high"
+tags = ['use']
+
+[item.style_guide]
+url = "https://doc.rust-lang.org/style-guide/items.html"
+quote = '`use a::{};` -> (nothing)'
+conforms = "rustfmt"
+
+[[item.samples]]
+title = 'A trait imported for its methods'
+edition = "2024"
+input = '''
+use m::Tr::{};
+
+fn main() {
+    0u8.method();
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+use m::Tr::{};
+
+fn main() {
+    0u8.method();
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn main() {
+    0u8.method();
+}
+'''
+
+[[item]]
 id = 'macro-string-text-kept'
 name = 'A string in a copied macro body keeps its text'
 summary = 'When a macro body that cannot be parsed is reindented, apfmt leaves the text of its string literals alone; rustfmt shifts it and so changes the string.'
