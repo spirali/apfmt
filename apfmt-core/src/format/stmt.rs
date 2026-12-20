@@ -178,7 +178,7 @@ fn format_stmt(fmt: &Formatter, stmt: Stmt) -> Frag {
 
 /// `last_expr` is the formatted expression of the tail or of the last statement, when shared. With
 /// `normalize_jump`, a final jump gets `;` with `trailing_semicolon` and loses it without (as
-/// rustfmt). The last expression of a loop body gets `;` with it too (Style Guide: "Use a semicolon
+/// rustfmt). An assignment ending a loop body gets `;` with it too (Style Guide: "Use a semicolon
 /// where an expression has void type").
 fn format_stmt_list(
     fmt: &Formatter,
@@ -208,7 +208,7 @@ fn stmt_list_lines(
     let tail = stmt_list.tail_expr().map(|expr| {
         let node = expr.syntax().clone();
         let loop_semicolon = trailing_semicolon
-            && takes_loop_semicolon(stmt_list, &expr, fmt.config().edition, &fmt.placeholders());
+            && takes_loop_semicolon(stmt_list, &expr, fmt.config().edition);
         let tail = last_expr
             .take()
             .unwrap_or_else(|| format_expr_at(fmt, expr, ExprPosition::Tail));
