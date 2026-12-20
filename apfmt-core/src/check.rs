@@ -174,11 +174,11 @@ fn push_steps(
                 transparent.push(node.first_child().unwrap());
                 transparent.push(node);
             }
-            // `break;` is compared as the tail expression `break`, its `;` dropped, and so is `g();`
+            // `break;` is compared as the tail expression `break`, its `;` dropped, and so is `x = 1;`
             // ending a loop body
             WalkEvent::Enter(NodeOrToken::Node(node))
                 if is_trailing_jump_stmt(&node)
-                    || is_loop_tail_stmt(&node, edition, placeholders) =>
+                    || is_loop_tail_stmt(&node, edition) =>
             {
                 transparent.push(node);
             }
@@ -427,13 +427,13 @@ fn is_trailing_jump_stmt(node: &SyntaxNode) -> bool {
         .is_some_and(|stmt| stmt.syntax() == node)
 }
 
-/// `g();` ending a loop body, whose `;` the formatter may have added
-fn is_loop_tail_stmt(node: &SyntaxNode, edition: Edition, placeholders: &Placeholders) -> bool {
+/// `x = 1;` ending a loop body, whose `;` the formatter may have added
+fn is_loop_tail_stmt(node: &SyntaxNode, edition: Edition) -> bool {
     (node.parent().and_then(ast::StmtList::cast)).is_some_and(|list| {
         trailing_expr_stmt(&list).is_some_and(|stmt| {
             stmt.syntax() == node
                 && (stmt.expr())
-                    .is_some_and(|e| takes_loop_semicolon(&list, &e, edition, placeholders))
+                    .is_some_and(|e| takes_loop_semicolon(&list, &e, edition))
         })
     })
 }
@@ -583,11 +583,12 @@ mod tests {
 
     #[test]
     fn loop_tail_semicolon_may_change() {
-        let input = "fn f() { for x in y { g(x) } }";
-        let output = "fn f() {\n    for x in y {\n        g(x);\n    }\n}";
+        let input = "fn f() { for x in y { a += x } }";
+        let output = "fn f() {\n    for x in y {\n        a += x;\n    }\n}";
         assert_eq!(check_result_test(input, output), Ok(()));
-        let blocks = ["unsafe { g() }", "if a { g() }", "m! { a }"];
-        for tail in blocks {
+        // `;` would drop the inference of `T` in `pending::<T>()` from the body's `()`
+        let tails = ["pending().await", "g()", "unsafe { g() }", "if a { g() }", "m! { a }"];
+        for tail in tails {
             let input = format!("fn f() {{ loop {{ {tail} }} }}");
             let output = format!("fn f() {{ loop {{ {tail}; }} }}");
             assert!(check_result_test(&input, &output).is_err(), "{tail}");

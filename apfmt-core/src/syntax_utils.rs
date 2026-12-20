@@ -177,29 +177,22 @@ fn is_loop_body(stmt_list: &ast::StmtList) -> bool {
     })
 }
 
-/// `expr` ending `stmt_list` gets `;` (`trailing_semicolon`): at the end of a loop body, unless it
-/// ends with a block (Style Guide) or is a metavariable, which may stand for one. Before edition
-/// 2024, the `;` could change when its temporaries are dropped.
+/// `expr` ending `stmt_list` gets `;` (`trailing_semicolon`): an assignment at the end of a loop
+/// body. Other expressions may lose the inference of their type from the body's `()`
+/// (`pending().await`); before edition 2024, the `;` could change when temporaries are dropped.
 pub(crate) fn takes_loop_semicolon(
     stmt_list: &ast::StmtList,
     expr: &ast::Expr,
     edition: Edition,
-    placeholders: &Placeholders,
 ) -> bool {
-    let is_placeholder = || {
-        let first = first_token(expr.syntax());
-        first == last_token(expr.syntax())
-            && first.is_some_and(|token| placeholders.contains_key(&token))
+    let is_assignment = || {
+        matches!(expr, ast::Expr::BinExpr(bin)
+            if matches!(bin.op_kind(), Some(ast::BinaryOp::Assignment { .. })))
     };
     let is_kept = || {
         ast::AnyHasAttrs::cast(expr.syntax().clone()).is_some_and(|expr| has_rustfmt_skip(&expr))
     };
-    edition >= Edition::Edition2024
-        && is_loop_body(stmt_list)
-        && !expr.is_block_like()
-        && !is_brace_macro(expr)
-        && !is_placeholder()
-        && !is_kept()
+    edition >= Edition::Edition2024 && is_loop_body(stmt_list) && is_assignment() && !is_kept()
 }
 
 /// Removed by `rewrite/redundant_tokens.rs`: a stray `;` in a block (`;;`) or the `:` of an empty

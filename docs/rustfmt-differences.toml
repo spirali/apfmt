@@ -1324,19 +1324,17 @@ macro_rules! b { ($($x:expr),* $(,)?) => { vec![$($x),*] } }
 
 [[item]]
 id = 'loop-tail-semicolon'
-name = 'The last expression of a loop body gets `;`'
-summary = 'apfmt and rustfmt 2027 add `;` to an expression that ends a loop body; rustfmt 2024 keeps it as written.'
+name = 'An assignment ending a loop body gets `;`'
+summary = 'apfmt adds `;` to an assignment that ends a loop body, rustfmt 2027 to any expression; rustfmt 2024 keeps it as written.'
 description = '''
-The body of a loop has the type `()`, so `;` after its last expression changes nothing. Both formatters add it to a final `return`, `break` or `continue`. apfmt and rustfmt 2027 also add it to other expressions, such as calls, macro calls and assignments, if `trailing_semicolon` is on and the parser edition is 2024: before that edition, `;` could change when temporaries are dropped. Expressions ending a function body or a branch of an `if` are not changed.
+Both formatters add `;` to a final `return`, `break` or `continue`. apfmt also adds it to an assignment (`x = y`, `x += y`) ending a loop body, if `trailing_semicolon` is on and the parser edition is 2024: before that edition, `;` could change when temporaries are dropped. Expressions ending a function body or a branch of an `if` are not changed.
 
-apfmt adds none after an expression that is just a metavariable of `macro_rules!`, because it may stand for a block or a statement.
-
-In ~/sources and ~/sources2 this makes about 560 differences from rustfmt 2024 in 374 files when every file is parsed as edition 2024. About 40 % of these are in packages of older editions, where neither formatter adds it.
+rustfmt 2027 adds it to any expression ending a loop body, such as a call or a macro call. That can break the code: the body of a loop has the type `()`, which may be what infers the type of its last expression. In `loop { std::future::pending().await }` it makes `pending::<()>()`; with `;` the type parameter is not inferred and the code does not compile. An assignment is the only expression whose type is `()` whatever its operands.
 '''
 changes_2027 = '''
-rustfmt 2027 adds the `;` as apfmt does, also after a metavariable in `macro_rules!`.
+rustfmt 2027 adds the `;` to an assignment as apfmt does, and also to other expressions and after a metavariable in `macro_rules!`.
 '''
-rationale = 'The Style Guide asks for the `;`.'
+rationale = 'The Style Guide asks for the `;` where an expression has void type; apfmt adds it only where that is known from the syntax, so the code still compiles.'
 level = "high"
 tags = ['loop', 'block']
 verdict = 'wanted'
@@ -1352,15 +1350,13 @@ title = 'rustfmt#6711'
 url = 'https://github.com/rust-lang/rustfmt/pull/6711'
 
 [[item.samples]]
-title = 'Calls and macro calls'
+title = 'An assignment'
 edition = "2024"
 input = '''
 fn f(xs: &[u32]) {
+    let mut sum = 0;
     for x in xs {
-        println!("{x}")
-    }
-    while ready() {
-        step()
+        sum += x
     }
 }
 '''
@@ -1370,11 +1366,9 @@ show_input = false
 versions = ['apfmt', 'rustfmt-2027']
 output = '''
 fn f(xs: &[u32]) {
+    let mut sum = 0;
     for x in xs {
-        println!("{x}");
-    }
-    while ready() {
-        step();
+        sum += x;
     }
 }
 '''
@@ -1383,23 +1377,21 @@ fn f(xs: &[u32]) {
 versions = ['rustfmt-2024']
 output = '''
 fn f(xs: &[u32]) {
+    let mut sum = 0;
     for x in xs {
-        println!("{x}")
-    }
-    while ready() {
-        step()
+        sum += x
     }
 }
 '''
 
 [[item.samples]]
-title = 'A metavariable'
+title = 'A call whose type is inferred from the body'
 edition = "2024"
 input = '''
-macro_rules! each {
-    ($xs:expr, $body:block) => {
-        for x in $xs { $body }
-    };
+async fn f() {
+    loop {
+        std::future::pending().await
+    }
 }
 '''
 show_input = false
@@ -1407,24 +1399,20 @@ show_input = false
 [[item.samples.outputs]]
 versions = ['apfmt', 'rustfmt-2024']
 output = '''
-macro_rules! each {
-    ($xs:expr, $body:block) => {
-        for x in $xs {
-            $body
-        }
-    };
+async fn f() {
+    loop {
+        std::future::pending().await
+    }
 }
 '''
 
 [[item.samples.outputs]]
 versions = ['rustfmt-2027']
 output = '''
-macro_rules! each {
-    ($xs:expr, $body:block) => {
-        for x in $xs {
-            $body;
-        }
-    };
+async fn f() {
+    loop {
+        std::future::pending().await;
+    }
 }
 '''
 
