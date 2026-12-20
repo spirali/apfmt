@@ -1797,6 +1797,142 @@ fn f() {
 '''
 
 [[item]]
+id = 'rhs-operand-kept-whole'
+name = 'An operand of a broken operator chain after `=` is not broken'
+summary = 'apfmt moves the right side of `=` to the next line rather than break an operand of a binary operator before the last one; rustfmt breaks the operand to keep the right side on the line of `=`.'
+description = '''
+When the right side of a `let` or an assignment is a binary operator chain broken before its operators (`a` / `    && b`), also as the condition of an `if` on the right side, and its first operand does not fit on the line of `=`, rustfmt keeps the right side on that line and breaks the operand: a method chain before `.`, a cast before `as`. apfmt moves the right side to the next line instead, where the operands fit, even when that saves a single line or none. An operand that is itself an operator chain, also in parentheses, is still broken in place (`(a` / `    && b)` / `    || c`), as in rustfmt. rustfmt is not consistent here: at a deeper indentation, where its layout on the line of `=` fails, it moves the right side to the next line too, as apfmt does.
+'''
+rationale = 'An operand on a line of its own shows the structure of the expression; an operand broken in the middle hides it, and operands of the same shape get different layouts.'
+level = "medium"
+tags = ['let', 'operator', 'chain']
+
+[item.style_guide]
+url = "https://doc.rust-lang.org/style-guide/expressions.html"
+conforms = "unspecified"
+
+[[item.samples]]
+title = 'A method chain as the first operand'
+note = 'rustfmt breaks the chain of the first operand before `.expect`. apfmt keeps it on one line, on the next line after `=`.'
+edition = "2024"
+input = '''
+fn click_new_pane() {
+    let new_pane_column = display_column_of(&status_bar, "New Pane").expect("new pane button is on the status bar") + 1;
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+fn click_new_pane() {
+    let new_pane_column =
+        display_column_of(&status_bar, "New Pane").expect("new pane button is on the status bar")
+            + 1;
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn click_new_pane() {
+    let new_pane_column = display_column_of(&status_bar, "New Pane")
+        .expect("new pane button is on the status bar")
+        + 1;
+}
+'''
+
+[[item.samples]]
+title = 'A cast as the first operand'
+note = 'rustfmt breaks the first operand before `as`. apfmt keeps `(...) as f64` together on the next line.'
+edition = "2024"
+input = '''
+impl ReadPoolCpuTimeTracker {
+    fn update(&mut self) {
+        let total_thread_usage_per_sec = (total_thread_time - self.prev_total_task_handling_time_us) as f64 / duration.as_micros() as f64;
+    }
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+impl ReadPoolCpuTimeTracker {
+    fn update(&mut self) {
+        let total_thread_usage_per_sec =
+            (total_thread_time - self.prev_total_task_handling_time_us) as f64
+                / duration.as_micros() as f64;
+    }
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+impl ReadPoolCpuTimeTracker {
+    fn update(&mut self) {
+        let total_thread_usage_per_sec = (total_thread_time - self.prev_total_task_handling_time_us)
+            as f64
+            / duration.as_micros() as f64;
+    }
+}
+'''
+
+[[item.samples]]
+title = 'The condition of an `if` on the right of `=`'
+note = 'rustfmt breaks the method call that starts the condition. apfmt moves the whole `if` to the next line, with each operand of `&&` on one line.'
+edition = "2024"
+input = '''
+fn prune() {
+    match x {
+        _ => {
+            let original_key_output_name: PlSmallStr = if schema_left.contains(rhs_input_key.as_str()) && !coalesced_to_right.contains(rhs_input_key.as_str()) { format_pl_smallstr!("{}{}", rhs_input_key, options.args.suffix()) } else { rhs_input_key.clone() };
+        }
+    }
+}
+'''
+show_input = false
+
+[[item.samples.outputs]]
+versions = ['apfmt']
+output = '''
+fn prune() {
+    match x {
+        _ => {
+            let original_key_output_name: PlSmallStr =
+                if schema_left.contains(rhs_input_key.as_str())
+                    && !coalesced_to_right.contains(rhs_input_key.as_str())
+                {
+                    format_pl_smallstr!("{}{}", rhs_input_key, options.args.suffix())
+                } else {
+                    rhs_input_key.clone()
+                };
+        }
+    }
+}
+'''
+
+[[item.samples.outputs]]
+versions = ['rustfmt-2024', 'rustfmt-2027']
+output = '''
+fn prune() {
+    match x {
+        _ => {
+            let original_key_output_name: PlSmallStr = if schema_left
+                .contains(rhs_input_key.as_str())
+                && !coalesced_to_right.contains(rhs_input_key.as_str())
+            {
+                format_pl_smallstr!("{}{}", rhs_input_key, options.args.suffix())
+            } else {
+                rhs_input_key.clone()
+            };
+        }
+    }
+}
+'''
+
+[[item]]
 id = 'struct-variants-layout'
 name = 'Only struct variants decide the layout of struct variants'
 summary = 'apfmt applies the Style Guide rule to all struct variants and only to them; rustfmt also reacts to tuple variants and skips some struct variants.'
