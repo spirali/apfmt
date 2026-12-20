@@ -177,8 +177,7 @@ fn push_steps(
             // `break;` is compared as the tail expression `break`, its `;` dropped, and so is `x = 1;`
             // ending a loop body
             WalkEvent::Enter(NodeOrToken::Node(node))
-                if is_trailing_jump_stmt(&node)
-                    || is_loop_tail_stmt(&node, edition) =>
+                if is_trailing_jump_stmt(&node) || is_loop_tail_stmt(&node, edition) =>
             {
                 transparent.push(node);
             }
@@ -432,8 +431,7 @@ fn is_loop_tail_stmt(node: &SyntaxNode, edition: Edition) -> bool {
     (node.parent().and_then(ast::StmtList::cast)).is_some_and(|list| {
         trailing_expr_stmt(&list).is_some_and(|stmt| {
             stmt.syntax() == node
-                && (stmt.expr())
-                    .is_some_and(|e| takes_loop_semicolon(&list, &e, edition))
+                && (stmt.expr()).is_some_and(|e| takes_loop_semicolon(&list, &e, edition))
         })
     })
 }
@@ -587,7 +585,13 @@ mod tests {
         let output = "fn f() {\n    for x in y {\n        a += x;\n    }\n}";
         assert_eq!(check_result_test(input, output), Ok(()));
         // `;` would drop the inference of `T` in `pending::<T>()` from the body's `()`
-        let tails = ["pending().await", "g()", "unsafe { g() }", "if a { g() }", "m! { a }"];
+        let tails = [
+            "pending().await",
+            "g()",
+            "unsafe { g() }",
+            "if a { g() }",
+            "m! { a }",
+        ];
         for tail in tails {
             let input = format!("fn f() {{ loop {{ {tail} }} }}");
             let output = format!("fn f() {{ loop {{ {tail}; }} }}");

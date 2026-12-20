@@ -5,8 +5,8 @@ use super::chain::operand_chain;
 use super::common::push_label;
 use super::expr::{
     ExprPosition, NestedPlainBlocks, format_added_braces, format_expr, format_expr_at,
-    format_guard_condition, format_head_expr, format_head_with_block, plain_stmt_list,
-    single_line_block_expr,
+    format_guard_condition, format_head_expr, format_head_with_block, is_block_with_inner_attrs,
+    plain_stmt_list, single_line_block_expr,
 };
 use super::expr_list::{ExprItem, format_expr_item};
 use super::pat::pat_layouts;
@@ -174,7 +174,8 @@ fn arm_body_layouts(fmt: &Formatter, body: Expr) -> ArmBodyLayouts {
             match single_line_block_expr(&blocks.inner) {
                 Some(expr)
                     if !matches!(expr, Expr::MacroExpr(_))
-                        && !may_be_statement(&expr, &fmt.placeholders()) =>
+                        && !may_be_statement(&expr, &fmt.placeholders())
+                        && !is_block_with_inner_attrs(&expr) =>
                 {
                     (expr, Some(blocks))
                 }
