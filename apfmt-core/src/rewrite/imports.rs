@@ -32,11 +32,21 @@ pub(super) fn import_edits(file: &SourceFile, source: &str) -> Vec<(TextRange, S
     edits
 }
 
-/// `a::{}` or `a::{b::{}}`, without comments; removed (Style Guide: "Normalisation")
+/// `{}` or `::{{}}` with no path before it, without comments; removed (Style Guide: "Normalisation").
+/// `a::{}` imports `a` (a trait for its methods), so it stays.
 fn is_empty_tree(tree: &UseTree) -> bool {
-    tree.use_tree_list().is_some_and(|list| {
-        !has_comments(list.syntax()) && list.use_trees().all(|t| is_empty_tree(&t))
-    })
+    tree.syntax()
+        .ancestors()
+        .filter_map(UseTree::cast)
+        .all(|t| t.path().is_none())
+        && is_empty_list_tree(tree)
+}
+
+fn is_empty_list_tree(tree: &UseTree) -> bool {
+    tree.path().is_none()
+        && tree.use_tree_list().is_some_and(|list| {
+            !has_comments(list.syntax()) && list.use_trees().all(|t| is_empty_list_tree(&t))
+        })
 }
 
 fn is_self(tree: &UseTree) -> bool {
@@ -337,7 +347,15 @@ mod tests {
     #[test]
     fn normalized() {
         assert_eq!(rewrite("use a::{b::{c}};").unwrap(), "use a::b::c;");
-        assert_eq!(rewrite("use a::{c, b::{}};").unwrap(), "use a::c;");
+        assert_eq!(rewrite("use {c, {}};").unwrap(), "use c;");
+        assert_eq!(rewrite("use ::{{}, {}};\nuse c;").unwrap(), "use c;");
+        // The path in front of an empty list is imported: `a::{}` may bring a trait into scope
+        assert_eq!(rewrite("use a::{};"), None);
+        assert_eq!(rewrite("use a::{{}};").unwrap(), "use a::{};");
+        assert_eq!(
+            rewrite("use a::{c, b::{}};").unwrap(),
+            "use a::{ b::{},c,};"
+        );
         assert_eq!(rewrite("use a::{self};"), None);
         assert_eq!(rewrite("use a::{ /* c */ b};"), None);
     }
@@ -345,18 +363,18 @@ mod tests {
     #[test]
     fn removed_line_goes() {
         assert_eq!(
-            rewrite("use a;\nuse b::{};\n\nfn f() {}\n").unwrap(),
+            rewrite("use a;\nuse {};\n\nfn f() {}\n").unwrap(),
             "use a;\n\nfn f() {}\n"
         );
-        assert_eq!(rewrite("use b::{}; // kept\n"), None);
+        assert_eq!(rewrite("use {}; // kept\n"), None);
         // With its indentation
         assert_eq!(
-            rewrite("fn f() {\n    use a::{};\n    g();\n}\n").unwrap(),
+            rewrite("fn f() {\n    use {};\n    g();\n}\n").unwrap(),
             "fn f() {\n    g();\n}\n"
         );
         // Code in front of it on its line: the line stays, the comment below stays on its own line
         assert_eq!(
-            rewrite("fn f() {\n    g(); use a::{};\n    // c\n}\n").unwrap(),
+            rewrite("fn f() {\n    g(); use {};\n    // c\n}\n").unwrap(),
             "fn f() {\n    g(); \n    // c\n}\n"
         );
     }
@@ -369,7 +387,7 @@ mod tests {
             None
         );
         assert_eq!(
-            rewrite("#[rustfmt::skip]\nmod m {\n    use b;\n    use a::{};\n}\n"),
+            rewrite("#[rustfmt::skip]\nmod m {\n    use b;\n    use {};\n}\n"),
             None
         );
         // A skipped item ends a group, as `#[macro_use]` does

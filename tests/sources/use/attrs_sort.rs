@@ -29,9 +29,9 @@ mod m {
     /// Re-export.
     #[cfg(x)]
     pub use y::{b, a};
-    use x::{};
+    use {};
     /// Kept with its doc comment.
-    use w::{};
+    use ::{};
 
     fn g() {
         #[allow(unused)]

@@ -10,9 +10,24 @@ use a::{self};
 
 use b;
 
-use a::c;
+use a::{
+    c,
+    {},
+};
 
 use a::{b::c, d};
 
-use e::x;
+use x;
 fn f() {}
+
+// The path of an empty list is imported (a trait for its methods)
+use a::{};
+
+use a::{};
+
+use a::b::{};
+
+use e::{
+    b::{},
+    x,
+};
