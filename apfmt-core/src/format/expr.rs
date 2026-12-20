@@ -106,12 +106,26 @@ fn bin_expr_layouts(fmt: &Formatter, expr: BinExpr) -> (Frag, Option<Frag>) {
     (chain, block_last)
 }
 
+/// An operand broken before the last one costs a split, unless it is an operator chain itself:
+/// `x =` / `    a.b(c)` / `        && d` wins over `x = a` / `    .b(c)` / `    && d`
 fn bin_chain_operands(fmt: &Formatter, expr: BinExpr) -> (Frag, Vec<(Frag, Frag)>) {
     let mut rest = Vec::new();
-    let first = format_expr(fmt, collect_bin_chain(expr, &mut rest));
+    let first = collect_bin_chain(expr, &mut rest);
+    let format_operand = |e: Expr, last: bool| {
+        let operator_chain = matches!(e, Expr::BinExpr(_) | Expr::ParenExpr(_));
+        let operand = format_expr(fmt, e);
+        if last || operator_chain {
+            operand
+        } else {
+            fmt.keep_together(operand)
+        }
+    };
+    let first = format_operand(first, false);
+    let count = rest.len();
     let rest = rest
         .into_iter()
-        .map(|(op, e)| (op, format_expr(fmt, e)))
+        .enumerate()
+        .map(|(i, (op, e))| (op, format_operand(e, i + 1 == count)))
         .collect();
     operator_operands(fmt, first, rest)
 }

@@ -5,6 +5,7 @@
 ### Changed
 
 - The `:` of an empty bound list is removed (`trait A: {}` → `trait A {}`, `fn f<'a:, T:>()` → `fn f<'a, T>()`, `type A: = u8;` → `type A = u8;`), as in rustfmt. `where T:` keeps it.
+- A broken operator chain after `=` moves to the next line instead of breaking an operand other than the last (`let x = a` / `    .b()` / `    && c` → `let x =` / `    a.b()` / `        && c`).
 
 ### Added
 
