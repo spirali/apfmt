@@ -1,11 +1,13 @@
 use crate::formatter::Edge::{Comma, Word};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::list::Delimiters;
+use crate::syntax_utils::first_token;
+use ra_ap_syntax::AstNode;
 use ra_ap_syntax::ast::{Label, Lifetime, Name};
 use ra_ap_syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
 
 pub(super) fn format_name(fmt: &Formatter, name: Name) -> Frag {
-    fmt.token(name.ident_token().unwrap(), Word)
+    fmt.token(first_token(name.syntax()).unwrap(), Word)
 }
 
 /// The name of an item that can be `_` instead, which the parser does not wrap in a `Name`

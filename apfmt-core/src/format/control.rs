@@ -14,6 +14,7 @@ use super::stmt::format_block_expr;
 use crate::comments::{comments_break_line_after, has_comments};
 use crate::doc::{AlignGroup, Cost};
 use crate::formatter::Edge::{Operator, Word};
+use crate::formatter::row::{indented_line, multi_line, row};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::head::{HeadLayouts, pattern_head};
 use crate::layout::list::{Delimiters, Overflow};
@@ -62,8 +63,6 @@ pub(super) fn format_for_expr(fmt: &Formatter, expr: ForExpr) -> Frag {
     if comment_after_in {
         iterable = iterable.into_hanging(fmt);
     }
-    let head =
-        |pat: Frag, iterable: Frag| Builder::concat(fmt, [pat, in_keyword.clone(), iterable]);
     // Broken before `in` is preferred to an iterable broken on the line of `for` (Style Guide); not
     // after comments ending the line of `in`
     let on_line = HeadLayouts {
@@ -74,7 +73,8 @@ pub(super) fn format_for_expr(fmt: &Formatter, expr: ForExpr) -> Frag {
         },
         other: iterable.other.clone().map(|i| fmt.keep_together(i)),
     };
-    let HeadLayouts { hanging, other } = pattern_head(fmt, &pat, &all_pat, &on_line, head);
+    let HeadLayouts { hanging, other } =
+        pattern_head(fmt, &Frag::empty(), &pat, &all_pat, &in_keyword, &on_line);
     let in_line = Builder::concat(
         fmt,
         [in_keyword.clone(), fmt.keep_together(iterable.all(fmt))],
@@ -313,24 +313,24 @@ fn format_match_arm(
         } else {
             Builder::concat(fmt, [guard, arrow])
         };
-        let mut broken = Builder::concat(fmt, [all_pat, fmt.indented_line(guard.clone())]);
         // After a multi-line pattern ending with closing delimiters, the guard stays on that line
         // (Style Guide: "do not put the `if` clause on a new line"): `} if g(` / `    a,` / `) =>`
         let closing_pat = (pat.other.clone()).and_then(|other| fmt.closing_last_line(other));
+        let broken = fmt
+            .alt_rows([
+                row![&all_pat, indented_line(&guard)],
+                row![&closing_pat, multi_line(&guard)],
+            ])
+            .expect("the guard on its own line");
         // After a pattern not wider than the indent, the broken guard stays on its line where it
         // fits (`_ if a` / `    || b =>`), as in rustfmt and as the Style Guide does after `}`
-        let flat_pat = pat.other.filter(|other| {
+        let short_pat = pat.other.filter(|other| {
             fmt.min_flat_width(other)
                 .is_some_and(|width| width <= fmt.config().tab_spaces)
         });
-        if let Some(flat_pat) = flat_pat {
-            let short = Builder::concat(fmt, [flat_pat, fmt.multi_line(guard.clone())]);
-            broken = fmt.fits_or(short, 0, broken);
-        }
-        if let Some(closing_pat) = closing_pat {
-            let short = Builder::concat(fmt, [closing_pat, fmt.multi_line(guard)]);
-            broken = fmt.alt_frag(broken, short);
-        }
+        let after_short_pat =
+            short_pat.map(|pat| Builder::concat(fmt, [pat, fmt.multi_line(guard)]));
+        let broken = fmt.fits_or(after_short_pat, 0, broken);
         let body = if empty_block {
             Frag::empty()
         } else {

@@ -12,6 +12,7 @@ mod item;
 mod macros;
 mod pat;
 mod path;
+mod seq;
 mod stmt;
 mod ty;
 

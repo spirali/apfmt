@@ -7,7 +7,7 @@ use crate::comments::{
     rest_of_line_is_comments, tokens_between, trivia_end, trivia_from,
 };
 use crate::doc::{COMMA_DOC, DocId, NEWLINE_DOC, SEMICOLON_DOC};
-use crate::formatter::Edge::{Break, Comma, Nothing, Word};
+use crate::formatter::Edge::{BraceClose, Break, Close, Comma, Keyword, Nothing, Word};
 use crate::syntax_utils::{next_token, prev_token};
 use ra_ap_syntax::{SyntaxKind, SyntaxToken};
 
@@ -99,7 +99,8 @@ impl<'a> Builder<'a> {
     /// As `flush_trivia_and_end_line`, with the blank lines after the last comment dropped unless
     /// `keep_blank_lines`
     pub fn flush_trivia_and_end_line_with(&mut self, keep_blank_lines: bool) {
-        self.push_comments();
+        // The next line does not continue this one: `{}` / `/* c */ (x)`
+        self.push_trivia_with(None, TriviaStop::Code, Some(Keyword));
         let leading_comment = self
             .frag
             .cursor
@@ -143,13 +144,26 @@ impl<'a> Builder<'a> {
         self.push_trivia(None, TriviaStop::Code);
     }
 
+    /// A symbol after a block comment is attached to the code in front of it, `f /* c */(x)`, unless
+    /// that code cannot be continued: `= /* c */ &x`
+    pub(super) fn end_after_comment(&self) -> Edge {
+        let branches = &self.frag.branches;
+        if self.frag.is_empty() || branches.iter().any(|b| b.end == Break) {
+            self.comment_end
+        } else if (branches.iter()).any(|b| matches!(b.end, Word | Close | BraceClose)) {
+            Word
+        } else {
+            Keyword
+        }
+    }
+
     /// A line comment ends the line. A `trailing` comment does not count as overflow, so it does
     /// not change the layout of the code in front of it, as in rustfmt.
     fn push_comment(&mut self, token: &SyntaxToken, trailing: bool) {
         let end = if is_line_comment(token) || is_outer_doc_comment(token) {
             Break
         } else {
-            Word
+            self.comment_end
         };
         let mut doc_id = self.fmt.comment_doc(token);
         if trailing && !token.text().contains('\n') {
@@ -176,6 +190,17 @@ impl<'a> Builder<'a> {
     /// Pushes the comments after the cursor up to `stop` (see `trivia_end`), taking the source
     /// `separator` after them without printing. Returns whether a comment was pushed.
     pub(super) fn push_trivia(&mut self, separator: Option<SyntaxKind>, stop: TriviaStop) -> bool {
+        self.push_trivia_with(separator, stop, None)
+    }
+
+    /// As `push_trivia`, with block comments ending with `comment_end` instead of
+    /// `end_after_comment`
+    fn push_trivia_with(
+        &mut self,
+        separator: Option<SyntaxKind>,
+        stop: TriviaStop,
+        comment_end: Option<Edge>,
+    ) -> bool {
         let Some(cursor) = self.frag.cursor.take() else {
             return false;
         };
@@ -184,6 +209,7 @@ impl<'a> Builder<'a> {
             self.frag.cursor = Some(end);
             return false;
         }
+        self.comment_end = comment_end.unwrap_or_else(|| self.end_after_comment());
         let mut pushed = false;
         let mut newlines = 0;
         // Comments in front of the separator are moved behind it

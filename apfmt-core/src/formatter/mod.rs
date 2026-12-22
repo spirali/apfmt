@@ -3,6 +3,7 @@
 
 mod builder;
 mod frag;
+pub(crate) mod row;
 mod trivia;
 
 use crate::comments::{is_doc_comment, tokens_between};
@@ -18,6 +19,7 @@ pub(crate) use builder::Builder;
 use frag::{Branch, Branches};
 pub(crate) use frag::{Edge, Frag};
 use ra_ap_syntax::{SyntaxNode, SyntaxToken, TextRange};
+use row::{flat, multi_line, on_next_line, row};
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell};
@@ -386,29 +388,32 @@ impl<'a> Formatter<'a> {
 
     /// `second` breaks whenever `first` does, e.g. broken generics followed by parameters one per
     /// line. `second` must have a layout spanning more lines.
-    pub fn concat_breaking_together(&self, first: Frag, second: Frag) -> Frag {
-        let flat = Builder::concat(self, [self.flat(first.clone()), second.clone()]);
-        let broken = Builder::concat(self, [self.multi_line(first), self.multi_line(second)]);
-        self.alt_frag(flat, broken)
+    pub fn concat_breaking_together(&self, first: &Frag, second: &Frag) -> Frag {
+        self.alt_rows([
+            row![flat(first), second],
+            row![multi_line(first), multi_line(second)],
+        ])
+        .expect("the broken row")
     }
 
     /// `second` spans more lines only when `first` does, e.g. parameters before the return type.
     /// `first` must have a layout spanning more lines.
-    pub fn concat_breaking_in_order(&self, first: Frag, second: Frag) -> Frag {
-        let flat = Builder::concat(self, [self.flat(first.clone()), self.flat(second.clone())]);
-        let broken = Builder::concat(self, [self.multi_line(first), second]);
-        self.alt_frag(flat, broken)
+    pub fn concat_breaking_in_order(&self, first: &Frag, second: &Frag) -> Frag {
+        self.alt_rows([
+            row![flat(first), flat(second)],
+            row![multi_line(first), second],
+        ])
+        .expect("the broken row")
     }
 
     /// `second` on the next line when `first` is flat, otherwise after its last line, e.g. `where`
     /// (`fn f(a: A)` / `where`, or `fn f(` / `    a: A,` / `) where`)
-    pub fn concat_on_next_line_unless_broken(&self, first: Frag, second: Frag) -> Frag {
-        let flat = Builder::concat(
-            self,
-            [self.flat(first.clone()), self.on_next_line(second.clone())],
-        );
-        let broken = Builder::concat(self, [self.multi_line(first), second]);
-        self.alt_frag(flat, broken)
+    pub fn concat_on_next_line_unless_broken(&self, first: &Frag, second: &Frag) -> Frag {
+        self.alt_rows([
+            row![flat(first), on_next_line(second)],
+            row![multi_line(first), second],
+        ])
+        .expect("the broken row")
     }
 
     /// When broken, what follows starts on the next line, e.g. `{` after a broken item header
@@ -496,15 +501,15 @@ impl<'a> Formatter<'a> {
     /// On a single line where it fits with `room` columns left after it, otherwise in any layout,
     /// whatever what follows could gain (`DocNode::Fallback`)
     pub fn flat_where_fits(&self, frag: Frag, room: u32) -> Frag {
-        match self.flat_if_possible(frag.clone()) {
-            Some(flat) => self.fits_or(flat, room, frag),
-            None => frag,
-        }
+        self.fits_or(self.flat_if_possible(frag.clone()), room, frag)
     }
 
     /// The layouts of `first` that fit with `room` columns left after their last line, otherwise
     /// those of `second` (`DocNode::Fallback`); a branch of `first` pairs with one of `second` by edges
-    pub fn fits_or(&self, first: Frag, room: u32, second: Frag) -> Frag {
+    pub fn fits_or(&self, first: Option<Frag>, room: u32, second: Frag) -> Frag {
+        let Some(first) = first else {
+            return second;
+        };
         self.map_branches(second, |b| {
             let Some(f) = first
                 .branches

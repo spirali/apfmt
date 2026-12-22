@@ -1,5 +1,6 @@
 //! The head of a block: `if cond {`, `for pat in iter {`, `let pat = expr else {`
 
+use crate::formatter::row::{flat, multi_line, row};
 use crate::formatter::{Formatter, Frag};
 
 /// The layouts of a head (`if cond`, a `let`-`else` initializer, `pat in iter`), by what may follow
@@ -62,30 +63,24 @@ impl HeadLayouts {
     }
 }
 
-/// `pat`, `join` and the rest of a head (`let pat = expr`). After a broken pattern, `{` follows
-/// only a rest spanning more lines (Style Guide); otherwise the head hangs.
+/// `prefix pat op rest`, a head (`let pat = expr`, `pat in iter`). After a broken pattern, `{`
+/// follows only a rest spanning more lines (Style Guide); otherwise the head hangs.
 pub(crate) fn pattern_head(
     fmt: &Formatter,
+    prefix: &Frag,
     pat: &HeadLayouts,
     all_pat: &Frag,
+    op: &Frag,
     rest: &HeadLayouts,
-    join: impl Fn(Frag, Frag) -> Frag,
 ) -> HeadLayouts {
-    let other = (rest.other.clone())
-        .zip(pat.other.clone())
-        .map(|(rest, pat)| {
-            fmt.alt_frag(
-                join(fmt.flat(pat.clone()), rest.clone()),
-                join(fmt.multi_line(pat), fmt.multi_line(rest)),
-            )
-        });
-    let mut hanging = (rest.hanging.clone()).map(|rest| join(all_pat.clone(), rest));
-    if let (Some(pat), Some(rest)) = (&pat.hanging, &rest.other) {
-        hanging = fmt.alt_some(hanging, Some(join(pat.clone(), rest.clone())));
-    }
-    if let (Some(pat), Some(rest)) = (&pat.other, &rest.other) {
-        let broken_pat = join(fmt.multi_line(pat.clone()), fmt.flat(rest.clone()));
-        hanging = fmt.alt_some(hanging, Some(broken_pat));
-    }
+    let other = fmt.alt_rows([
+        row![prefix, flat(&pat.other), op, &rest.other],
+        row![prefix, multi_line(&pat.other), op, multi_line(&rest.other)],
+    ]);
+    let hanging = fmt.alt_rows([
+        row![prefix, all_pat, op, &rest.hanging],
+        row![prefix, &pat.hanging, op, &rest.other],
+        row![prefix, multi_line(&pat.other), op, flat(&rest.other)],
+    ]);
     HeadLayouts { hanging, other }
 }

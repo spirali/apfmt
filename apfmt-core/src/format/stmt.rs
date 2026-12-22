@@ -24,6 +24,9 @@ use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode};
 
 fn format_let_stmt(fmt: &Formatter, stmt: LetStmt) -> Frag {
     let mut builder = Builder::new(fmt);
+    if let Some(token) = stmt.super_token() {
+        builder.push_token(token, Word);
+    }
     builder.push_keyword(stmt.let_token().unwrap());
     // `pat: Type`; the pattern is broken only where it does not fit on one line, whatever the
     // initializer could gain (Style Guide: the left-hand side is split last)
