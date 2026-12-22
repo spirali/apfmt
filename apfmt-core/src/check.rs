@@ -105,20 +105,24 @@ fn is_optional_block(node: &SyntaxNode, placeholders: &Placeholders) -> bool {
         })
 }
 
-/// `(1.).f()`: the formatter adds the parentheses to `1. .f()`, which would print as `1..f()`
-fn is_parenthesized_dot_float_receiver(node: &SyntaxNode) -> bool {
+/// `(1.).f()`, `(|| 1..).f()`: the formatter adds the parentheses to `1. .f()` and `|| 1.. .f()`,
+/// which would print as `1..f()` and `|| 1...f()`. Any closure is accepted, as its body may be in
+/// braces: without the parentheses, `.f()` would be a part of the body
+fn is_parenthesized_dot_receiver(node: &SyntaxNode) -> bool {
     let Some(paren) = ast::ParenExpr::cast(node.clone()) else {
         return false;
     };
-    let is_dot_float =
-        matches!(paren.expr(), Some(ast::Expr::Literal(l)) if l.token().text().ends_with('.'));
+    let may_end_with_dot = paren.expr().is_some_and(|e| {
+        matches!(e, ast::Expr::ClosureExpr(_))
+            || last_token(e.syntax()).is_some_and(|t| t.text().ends_with('.'))
+    });
     let is_receiver = node.parent().is_some_and(|p| {
         matches!(
             p.kind(),
             SyntaxKind::METHOD_CALL_EXPR | SyntaxKind::FIELD_EXPR | SyntaxKind::AWAIT_EXPR
         ) && p.first_child().as_ref() == Some(node)
     });
-    is_dot_float && is_receiver && paren.attrs().next().is_none()
+    may_end_with_dot && is_receiver && paren.attrs().next().is_none()
 }
 
 /// Preorder, without trivia and trailing commas, with source offsets
@@ -184,7 +188,7 @@ fn push_steps(
             WalkEvent::Enter(NodeOrToken::Node(node))
                 if is_empty_where_clause(&node)
                     || is_empty_type_bound_list(&node)
-                    || is_parenthesized_dot_float_receiver(&node) =>
+                    || is_parenthesized_dot_receiver(&node) =>
             {
                 transparent.push(node);
             }
@@ -544,6 +548,16 @@ mod tests {
         let output = "fn f() {\n    (0.).g();\n    (1.).0;\n}";
         assert!(check_result_test(input, output).is_ok());
         assert!(check_result_test("fn f() { 0.5.g(); }", "fn f() { (0.5).g(); }").is_err());
+    }
+
+    #[test]
+    fn parenthesized_open_range_closure_receiver_passes() {
+        let input = "fn f() { || 1.. .g(); || .. .g(); }";
+        let output = "fn f() {\n    (|| 1..).g();\n    (|| ..).g();\n}";
+        assert!(check_result_test(input, output).is_ok());
+        // Here the method is called on the range, not on the closure
+        let output = "fn f() {\n    || (1..).g();\n    || (..).g();\n}";
+        assert!(check_result_test(input, output).is_err());
     }
 
     #[test]

@@ -24,6 +24,7 @@
 - The comma of a `cfg_attr` with no attributes (`#[cfg_attr(FALSE,)]`) is no longer removed
 - Default values for struct fields (unstable feature `default_field_values`) are no longer dropped
 - Adjacent dots are no longer merged into other tokens: `1. ..` and `.. ..` keep their space, and `0. .f()` becomes `(0.).f()`, as in rustfmt
+- A method call on a closure returning a range without an end (`|| 1.. .f()`, `|| .. .f()`) no longer becomes `|| 1...f()`, which broke the code: it becomes `(|| 1..).f()`, as in rustfmt
 - A `matches!` pattern with a leading `|` is no longer formatted as a closure (which broke the code); the call is copied unchanged
 - Frontmatter (`---` ... `---`) and the comments after it are no longer dropped
 - The `where` clause of a generic `const` is no longer dropped
