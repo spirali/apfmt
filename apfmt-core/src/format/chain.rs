@@ -12,7 +12,7 @@ use crate::layout::chain::{ChainElement, ChainLayouts, postfix_chain_layouts};
 use crate::layout::head::HeadLayouts;
 use crate::layout::list::TrailingSeparator;
 use crate::layout::list::{Delimiters, FlatLimit, ListItem, ListLayout, delimited_list};
-use crate::syntax_utils::has_attrs;
+use crate::syntax_utils::{has_attrs, last_token};
 use ra_ap_syntax::AstNode;
 use ra_ap_syntax::ast::{CastExpr, Expr, HasArgList, HasGenericArgs, IndexExpr, ParenExpr};
 
@@ -196,7 +196,7 @@ fn postfix_chain_parts_then(fmt: &Formatter, expr: Expr, suffix: &Frag) -> Chain
         return ChainLayouts::new(chain_root_layouts(fmt, root_expr, &suffix));
     }
     let root = if root_suffix.is_empty() && ends_with_dot(&root_expr) {
-        // `0. .f()` would print as `0..f()`, a range
+        // `0. .f()` would print as `0..f()`, a range, and `|| 1.. .f()` as `|| 1...f()`
         let expr = format_expr(fmt, root_expr);
         let parens = [fmt.text("(", Open), expr, fmt.text(")", Close)];
         HeadLayouts::other(Builder::concat(fmt, parens))
@@ -206,9 +206,10 @@ fn postfix_chain_parts_then(fmt: &Formatter, expr: Expr, suffix: &Frag) -> Chain
     postfix_chain_layouts(fmt, root, &elements, suffix)
 }
 
-/// A float literal without digits after its point (`1.`)
+/// E.g. a float literal without digits after its point (`1.`) or a closure returning a range without
+/// an end (`|| 1..`)
 fn ends_with_dot(expr: &Expr) -> bool {
-    matches!(expr, Expr::Literal(l) if l.token().text().ends_with('.'))
+    last_token(expr.syntax()).is_some_and(|t| t.text().ends_with('.'))
 }
 
 /// A root ending with an index is a chain itself, another one an expression
