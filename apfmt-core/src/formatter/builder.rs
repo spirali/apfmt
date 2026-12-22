@@ -3,7 +3,7 @@ use super::frag::{Branch, Branches, Edge, Frag, compute_space};
 use crate::comments::TriviaStop;
 use crate::comments::own_line_comment_follows;
 use crate::doc::{AlignGroup, DocId, EMPTY_DOC, EMPTYLINE_DOC, NEWLINE_DOC, NEWLINE_OR_SPACE_DOC};
-use crate::formatter::Edge::{BraceClose, BraceOpen, Break, Close, LineStart, Nothing};
+use crate::formatter::Edge::{BraceClose, BraceOpen, Break, Close, Keyword, LineStart, Nothing};
 use ra_ap_syntax::SyntaxToken;
 
 /// Everything except closing delimiters and the `{` of a block; own-line comments in front of them
@@ -17,6 +17,8 @@ pub(crate) struct Builder<'a> {
     pub(super) fmt: &'a Formatter<'a>,
     pub(super) frag: Frag,
     pub(super) align_group: Option<AlignGroup>,
+    /// The end of a block comment at the start or after a line comment, see `end_after_comment`
+    pub(super) comment_end: Edge,
 }
 
 impl<'a> Builder<'a> {
@@ -25,6 +27,7 @@ impl<'a> Builder<'a> {
             fmt,
             frag: Frag::empty(),
             align_group: None,
+            comment_end: Keyword,
         }
     }
 
@@ -35,6 +38,7 @@ impl<'a> Builder<'a> {
             fmt,
             frag,
             align_group: None,
+            comment_end: Keyword,
         }
     }
 
@@ -230,6 +234,7 @@ impl<'a> Builder<'a> {
         }
         let fmt = self.fmt;
         let mut nested = Builder::with_cursor(fmt, self.frag.cursor.take());
+        nested.comment_end = self.end_after_comment();
         nested.flush_trivia();
         nested.push(frag);
         self.push_line_break_if(EMPTY_DOC, |end| end == Break);

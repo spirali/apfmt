@@ -9,16 +9,16 @@ use super::generics::{
     format_where_clause,
 };
 use super::macros::{format_macro_call, format_macro_rules};
-use super::pat::format_pat;
-use super::path::format_path;
+use super::seq::{format_seq, format_seq_breaking_after};
 use super::stmt::{block_and_single_line, format_block_expr};
 use super::ty::{format_ret_type, format_type, format_type_annotation};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{has_comments, is_code_kind};
 use crate::config::BraceStyle;
 use crate::doc::Cost;
-use crate::format::common::{format_lifetime, format_name, format_name_or_underscore};
+use crate::format::common::{format_name, format_name_or_underscore};
 use crate::formatter::Edge::{Comma, Operator, Tight, Word};
+use crate::formatter::row::{flat, indented_line, row};
 use crate::formatter::{Builder, Formatter, Frag, NextLine};
 use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListItem, ListLayout, TrailingSeparator, aligned_list_with_tail,
@@ -29,48 +29,18 @@ use crate::syntax_utils::{first_token, last_token};
 use ra_ap_syntax::ast::{
     Abi, AssocItemList, Const, Enum, Expr, ExternBlock, FieldList, Fn as AstFn, GenericParamList,
     HasAttrs, HasGenericParams, HasModuleItem, HasName, HasTypeBounds, HasVisibility, Impl, Item,
-    ItemList, Module, Param, ParamList, Pat, RecordField, RecordFieldList, Rename, SelfParam,
-    Static, Struct, Trait, TupleField, TupleFieldList, Type, TypeAlias, TypeBoundList, Use,
-    UseTree, UseTreeList, Variant, Visibility, WhereClause,
+    ItemList, Module, Param, ParamList, Pat, RecordField, RecordFieldList, SelfParam, Static,
+    Struct, Trait, TupleField, TupleFieldList, Type, TypeAlias, TypeBoundList, Use, UseTree,
+    UseTreeList, Variant, Visibility, WhereClause,
 };
-use ra_ap_syntax::{AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken};
-
-/// `self`, `&self`, `&'a mut self`, `mut self` or `self: Type`
-fn format_self_param(fmt: &Formatter, param: SelfParam) -> Frag {
-    let mut builder = Builder::new(fmt);
-    if let Some(token) = param.amp_token() {
-        builder.push_token(token, Tight);
-    }
-    if let Some(lifetime) = param.lifetime() {
-        builder.push(format_lifetime(fmt, lifetime));
-    }
-    if let Some(token) = param.mut_token() {
-        builder.push_token(token, Word);
-    }
-    builder.push_token(param.name().unwrap().self_token().unwrap(), Word);
-    if let Some(ty) = param.ty() {
-        builder.push_token(param.colon_token().unwrap(), Comma);
-        builder.push(format_type(fmt, ty));
-    }
-    builder.into_frag()
-}
+use ra_ap_syntax::{AstNode, NodeOrToken, SyntaxKind, SyntaxNode, SyntaxToken, T};
 
 /// `pat: Type`, just `Type` in a function pointer type, or just `pat` in a closure
 fn format_param(fmt: &Formatter, param: Param) -> Frag {
     if param.dotdotdot_token().is_some() {
         return format_unsupported(fmt, param.syntax(), "a variadic parameter");
     }
-    let mut builder = Builder::new(fmt);
-    if let Some(pat) = param.pat() {
-        builder.push(format_pat(fmt, pat));
-    }
-    if let Some(ty) = param.ty() {
-        if let Some(colon) = param.colon_token() {
-            builder.push_token(colon, Comma);
-        }
-        builder.push(format_type(fmt, ty));
-    }
-    builder.into_frag()
+    format_seq(fmt, param.syntax())
 }
 
 pub(super) fn format_param_list(fmt: &Formatter, param_list: ParamList) -> Frag {
@@ -158,10 +128,11 @@ fn is_hugged_closure_param(param: &Param) -> bool {
 
 fn param_items(fmt: &Formatter, param_list: &ParamList) -> Vec<ListItem> {
     list_items(param_list.syntax(), |n| match n.kind() {
+        // `self`, `&self`, `&'a mut self`, `mut self` or `self: Type`
         SyntaxKind::SELF_PARAM => {
             let param = SelfParam::cast(n).unwrap();
             Some(format_with_attrs(fmt, &param, true, || {
-                format_self_param(fmt, param.clone())
+                format_seq(fmt, param.syntax())
             }))
         }
         SyntaxKind::PARAM => {
@@ -174,17 +145,18 @@ fn param_items(fmt: &Formatter, param_list: &ParamList) -> Vec<ListItem> {
     })
 }
 
-/// The visibility and the qualifiers (`default const async unsafe extern "abi"`...) up to `keyword`
-/// (exclusive); attributes are formatted by the caller
+/// The visibility and the qualifiers (`default const async unsafe extern "abi"`...) up to the
+/// child starting with `end` (exclusive); attributes are formatted by the caller
 pub(super) fn push_qualifiers(
     fmt: &Formatter,
     builder: &mut Builder,
     node: &SyntaxNode,
-    keyword: &SyntaxToken,
+    end: &SyntaxToken,
 ) {
     for child in node.children_with_tokens() {
         match child {
-            NodeOrToken::Token(token) if &token == keyword => break,
+            NodeOrToken::Token(token) if &token == end => break,
+            NodeOrToken::Node(node) if first_token(&node).as_ref() == Some(end) => break,
             NodeOrToken::Token(token) => match token.kind() {
                 kind if !is_code_kind(kind) => {}
                 SyntaxKind::DEFAULT_KW
@@ -241,7 +213,7 @@ fn format_named_item_head<N: HasName + HasGenericParams>(
 }
 
 /// A missing ABI is written out, `extern "C"` (Style Guide: "always specify the ABI")
-fn format_abi(fmt: &Formatter, abi: Abi) -> Frag {
+pub(super) fn format_abi(fmt: &Formatter, abi: Abi) -> Frag {
     let mut builder = Builder::new(fmt);
     builder.push_token(abi.extern_token().unwrap(), Word);
     match abi.string_token() {
@@ -302,14 +274,14 @@ impl BraceLine {
     }
 }
 
-/// The `where` clause of an item and its body, `{` placed by `brace`
+/// The `where` clause of an item and its body, `{` placed by `BraceLine`
 fn push_where_clause_and_body(
     fmt: &Formatter,
     builder: &mut Builder,
     clause: Option<WhereClause>,
-    brace: BraceLine,
     body: Frag,
 ) {
+    let brace = BraceLine::of_body(fmt, &body);
     match clause {
         Some(clause) => {
             let clause = format_where_clause(fmt, clause, brace.where_trailing());
@@ -333,14 +305,14 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         if item_fn.generic_param_list().is_some() && has_params {
             // Broken generics are followed by broken parameters, as rustfmt does: `>(` / `    a: A,`
             // / `) {`
-            fmt.concat_breaking_together(head.clone(), signature)
+            fmt.concat_breaking_together(&head, &signature)
         } else {
             Builder::concat(fmt, [head.clone(), signature])
         }
     };
     let signature = with_head(match ret.clone() {
         // The return type breaks only after the parameters (Style Guide): `) -> Result<` / `...`
-        Some(ret) if has_params => fmt.concat_breaking_in_order(params.clone(), ret),
+        Some(ret) if has_params => fmt.concat_breaking_in_order(&params, &ret),
         // Without parameters, the return type moves to the next line as rustfmt does: `fn name()` /
         // `-> Type {`
         Some(ret) => {
@@ -381,15 +353,15 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
         (Some(clause), body, brace) if item_fn.ret_type().is_none() => {
             let trailing = brace.map_or(TrailingSeparator::Never, BraceLine::where_trailing);
             let clause = format_where_clause(fmt, clause, trailing);
-            builder.push(fmt.concat_on_next_line_unless_broken(signature, clause));
+            builder.push(fmt.concat_on_next_line_unless_broken(&signature, &clause));
             match body {
                 Some(body) => builder.push(body),
                 None => builder.push_separator(SyntaxKind::SEMICOLON),
             }
         }
-        (clause, Some(body), Some(brace)) => {
+        (clause, Some(body), _) => {
             builder.push(signature);
-            push_where_clause_and_body(fmt, &mut builder, clause, brace, body);
+            push_where_clause_and_body(fmt, &mut builder, clause, body);
         }
         (clause, _, _) => {
             builder.push(signature);
@@ -401,53 +373,21 @@ fn format_fn(fmt: &Formatter, item_fn: AstFn) -> Frag {
 }
 
 /// `pub`, `pub(crate)`, `pub(super)` or `pub(in path)`
-fn format_visibility(fmt: &Formatter, visibility: Visibility) -> Frag {
-    let mut builder = Builder::new(fmt);
-    builder.push_token(visibility.pub_token().unwrap(), Word);
-    if let Some(inner) = visibility.visibility_inner() {
-        let mut path = Builder::new(fmt);
-        if let Some(token) = inner.in_token() {
-            path.push_keyword(token);
-        }
-        path.push(format_path(fmt, inner.path().unwrap()));
-        builder.push(Delimiters::parens_of(inner.syntax()).enclose(fmt, path.into_frag()));
-    }
+pub(super) fn format_visibility(fmt: &Formatter, visibility: Visibility) -> Frag {
     // Also before `&`, `*`, `(` or `[` of a type (`pub &'a str`)
-    fmt.followed_by_space(builder.into_frag())
+    fmt.followed_by_space(format_seq(fmt, visibility.syntax()))
 }
 
-/// The type moves to the next line if it does not fit (RhsBreak)
+/// `pub name: Type = default`; the type and the default move to the next line if they do not fit
 fn format_record_field(fmt: &Formatter, field: RecordField) -> Frag {
-    format_skippable_with_attrs(fmt, &field, || format_record_field_body(fmt, &field))
-}
-
-fn format_record_field_body(fmt: &Formatter, field: &RecordField) -> Frag {
-    let mut builder = Builder::new(fmt);
-    if let Some(visibility) = field.visibility() {
-        builder.push(format_visibility(fmt, visibility));
-    }
-    builder.push(format_name(fmt, field.name().unwrap()));
-    builder.push_token(field.colon_token().unwrap(), Comma);
-    let ty = format_type(fmt, field.ty().unwrap());
-    builder.push(fmt.same_or_indented_line(ty, NextLine::InOrder));
-    if let Some(eq_token) = field.eq_token() {
-        builder.push_token(eq_token, Operator);
-        let expr = field.default_val().unwrap().expr().unwrap();
-        builder.push(fmt.same_or_indented_line(format_expr(fmt, expr), NextLine::InOrder));
-    }
-    builder.into_frag()
+    format_skippable_with_attrs(fmt, &field, || {
+        format_seq_breaking_after(fmt, field.syntax(), &[T![:], T![=]])
+    })
 }
 
 /// `pub Type`, with its attributes on the same line
 fn format_tuple_field(fmt: &Formatter, field: TupleField) -> Frag {
-    format_with_attrs(fmt, &field, true, || {
-        let mut builder = Builder::new(fmt);
-        if let Some(visibility) = field.visibility() {
-            builder.push(format_visibility(fmt, visibility));
-        }
-        builder.push(format_type(fmt, field.ty().unwrap()));
-        builder.into_frag()
-    })
+    format_with_attrs(fmt, &field, true, || format_seq(fmt, field.syntax()))
 }
 
 fn format_record_field_list(fmt: &Formatter, list: RecordFieldList) -> Frag {
@@ -478,8 +418,7 @@ fn format_struct(fmt: &Formatter, item: Struct) -> Frag {
     match item.field_list() {
         Some(FieldList::RecordFieldList(list)) => {
             let fields = format_record_field_list(fmt, list);
-            let brace = BraceLine::of_body(fmt, &fields);
-            push_where_clause_and_body(fmt, &mut builder, item.where_clause(), brace, fields);
+            push_where_clause_and_body(fmt, &mut builder, item.where_clause(), fields);
         }
         Some(FieldList::TupleFieldList(list)) => {
             builder.push(format_tuple_field_list(fmt, list));
@@ -653,8 +592,7 @@ fn format_enum(fmt: &Formatter, item: Enum) -> Frag {
         Some(lines) => fmt.alt_frag(body(Some(&lines)), vertical),
         None => vertical,
     };
-    let brace = BraceLine::of_body(fmt, &body);
-    push_where_clause_and_body(fmt, &mut builder, item.where_clause(), brace, body);
+    push_where_clause_and_body(fmt, &mut builder, item.where_clause(), body);
     builder.into_frag()
 }
 
@@ -665,47 +603,14 @@ fn format_use(fmt: &Formatter, item: Use) -> Frag {
         builder.push(format_visibility(fmt, visibility));
     }
     builder.push_keyword(item.use_token().unwrap());
-    builder.push(format_use_tree(fmt, item.use_tree().unwrap()));
+    builder.push(format_seq(fmt, item.use_tree().unwrap().syntax()));
     builder.push_separator(SyntaxKind::SEMICOLON);
-    builder.into_frag()
-}
-
-/// `a::b`, `a::b as c`, `a::*`, `a::{b, c}`, `::{a, b}` or `{a, b}`
-fn format_use_tree(fmt: &Formatter, tree: UseTree) -> Frag {
-    let mut builder = Builder::new(fmt);
-    if let Some(path) = tree.path() {
-        builder.push(format_path(fmt, path));
-    }
-    if let Some(token) = tree.coloncolon_token() {
-        builder.push_token(token, Tight);
-    }
-    if let Some(token) = tree.star_token() {
-        builder.push_token(token, Word);
-    }
-    if let Some(list) = tree.use_tree_list() {
-        builder.push(format_use_tree_list(fmt, list));
-    }
-    if let Some(rename) = tree.rename() {
-        builder.push(format_rename(fmt, rename));
-    }
-    builder.into_frag()
-}
-
-/// `as name` or `as _`
-fn format_rename(fmt: &Formatter, rename: Rename) -> Frag {
-    let mut builder = Builder::new(fmt);
-    builder.push_token(rename.as_token().unwrap(), Word);
-    builder.push(format_name_or_underscore(
-        fmt,
-        rename.name(),
-        rename.underscore_token(),
-    ));
     builder.into_frag()
 }
 
 /// On a single line if it fits, otherwise filled (Style Guide). With a nested import (`b::{c, d}`),
 /// always broken and every item containing `::` or a list alone on its line.
-fn format_use_tree_list(fmt: &Formatter, list: UseTreeList) -> Frag {
+pub(super) fn format_use_tree_list(fmt: &Formatter, list: UseTreeList) -> Frag {
     let trees = list_items_cast(list.syntax(), |t: UseTree| t);
     let has_nested_list = trees.iter().any(|t| t.frag.use_tree_list().is_some());
     let items = trees
@@ -718,7 +623,7 @@ fn format_use_tree_list(fmt: &Formatter, list: UseTreeList) -> Frag {
                         .syntax()
                         .descendants_with_tokens()
                         .any(|e| e.kind() == SyntaxKind::COLON2));
-            tree.map(|t| format_use_tree(fmt, t.clone()))
+            tree.map(|t| format_seq(fmt, t.syntax()))
                 .own_line_if(own_line)
         })
         .collect::<Vec<ListItem>>();
@@ -737,32 +642,19 @@ fn trait_header(
     supertraits: Option<(SyntaxToken, TypeBoundList)>,
     block_follows: bool,
 ) -> Frag {
-    let Some((colon, bounds)) = supertraits else {
-        return fmt.ends_line_if_broken(head, block_follows);
+    let header = match supertraits {
+        Some((colon, bounds)) => {
+            let bounds = format_unindented_type_bound_list(fmt, bounds);
+            let head = Builder::concat(fmt, [head, fmt.token(colon, Comma)]);
+            fmt.alt_rows([
+                row![&head, flat(&bounds)],
+                row![&head, indented_line(&bounds)],
+            ])
+            .expect("the bounds on the next line")
+        }
+        None => head,
     };
-    let bounds = format_unindented_type_bound_list(fmt, bounds);
-    let mut head_colon = Builder::new(fmt);
-    head_colon.push(head);
-    head_colon.push_token(colon, Comma);
-    let head_colon = head_colon.into_frag();
-    let flat_bounds = Builder::concat(fmt, [head_colon.clone(), fmt.flat(bounds.clone())]);
-    fmt.alt_frag(
-        fmt.ends_line_if_broken(flat_bounds, block_follows),
-        broken_header(fmt, head_colon, &[bounds], block_follows),
-    )
-}
-
-/// `first`, then each of `lines` on an indented line; `{` of `block_follows` on its own line
-fn broken_header(fmt: &Formatter, first: Frag, lines: &[Frag], block_follows: bool) -> Frag {
-    let mut builder = Builder::new(fmt);
-    builder.push(first);
-    for line in lines {
-        builder.push(fmt.indented_line(line.clone()));
-    }
-    if block_follows {
-        builder.push_newline();
-    }
-    builder.into_frag()
+    fmt.ends_line_if_broken(header, block_follows)
 }
 
 /// `{ items }` of a module, an impl, a trait or an extern block, with the inner attributes
@@ -789,14 +681,15 @@ fn format_assoc_item_list(fmt: &Formatter, list: AssocItemList) -> Frag {
 /// `unsafe extern "C" { items }`
 fn format_extern_block(fmt: &Formatter, item: ExternBlock) -> Frag {
     let mut builder = Builder::new(fmt);
-    if let Some(token) = item.unsafe_token() {
-        builder.push_token(token, Word);
-    }
-    builder.push(format_abi(fmt, item.abi().unwrap()));
     let list = item.extern_item_list().unwrap();
+    push_qualifiers(
+        fmt,
+        &mut builder,
+        item.syntax(),
+        &list.l_curly_token().unwrap(),
+    );
     let items = format_item_block(fmt, &list, list.extern_items().map(|i| i.syntax().clone()));
-    let brace = BraceLine::of_body(fmt, &items);
-    push_where_clause_and_body(fmt, &mut builder, None, brace, items);
+    push_where_clause_and_body(fmt, &mut builder, None, items);
     builder.into_frag()
 }
 
@@ -814,8 +707,7 @@ fn format_module(fmt: &Formatter, item: Module) -> Frag {
     match item.item_list() {
         Some(list) => {
             let items = format_item_list(fmt, list);
-            let brace = BraceLine::of_body(fmt, &items);
-            push_where_clause_and_body(fmt, &mut builder, None, brace, items);
+            push_where_clause_and_body(fmt, &mut builder, None, items);
         }
         None => builder.push_separator(SyntaxKind::SEMICOLON),
     }
@@ -829,6 +721,7 @@ fn format_impl(fmt: &Formatter, item: Impl) -> Frag {
     let impl_start = impl_token.text_range().start();
     let generics = item.generic_param_list();
     let head = format_item_head(fmt, item.syntax(), impl_token, Frag::empty(), generics);
+    let head = fmt.followed_by_space(head);
     let trait_ = item.trait_().map(|trait_| {
         let mut builder = Builder::new(fmt);
         // `const` of `impl const Trait`; in front of the generics, it is a qualifier
@@ -851,11 +744,10 @@ fn format_impl(fmt: &Formatter, item: Impl) -> Frag {
     self_ty.push(format_type(fmt, item.self_ty().unwrap()));
     let self_ty = self_ty.into_frag();
     let items = format_assoc_item_list(fmt, item.assoc_item_list().unwrap());
-    let brace = BraceLine::of_body(fmt, &items);
     let where_clause = item.where_clause();
-    let block_follows = brace.ends_broken_head(&where_clause);
+    let block_follows = BraceLine::of_body(fmt, &items).ends_broken_head(&where_clause);
     builder.push(impl_header(fmt, head, trait_, self_ty, block_follows));
-    push_where_clause_and_body(fmt, &mut builder, where_clause, brace, items);
+    push_where_clause_and_body(fmt, &mut builder, where_clause, items);
     builder.into_frag()
 }
 
@@ -873,20 +765,15 @@ fn impl_header(
     // Broken inside its parts or at both places costs two splits, after the generics one, before
     // `for` none (rustfmt's order)
     let joined = fmt.keep_together_with(joined, Cost::splits(2));
-    let joined = fmt.ends_line_if_broken(joined, block_follows);
-    let broken =
-        |first: Frag, lines: &[Frag]| broken_header(fmt, fmt.flat(first), lines, block_follows);
-    let after_generics = fmt.dispreferred(broken(head.clone(), &[rest]));
-    let layouts = match trait_ {
-        Some(trait_) => {
-            let head_and_trait = Builder::concat(fmt, [head.clone(), trait_.clone()]);
-            let before_for = broken(head_and_trait, std::slice::from_ref(&self_ty));
-            let both = fmt.cost(broken(head, &[trait_, self_ty]), Cost::splits(2));
-            fmt.alt_frag(before_for, fmt.alt_frag(after_generics, both))
-        }
-        None => after_generics,
-    };
-    fmt.alt_frag(joined, layouts)
+    let head_and_trait =
+        (trait_.clone()).map(|trait_| Builder::concat(fmt, [head.clone(), trait_]));
+    // Without a trait, only the row with `rest` has a layout
+    let broken = fmt.alt_rows([
+        row![flat(&head_and_trait), indented_line(&self_ty)],
+        row![flat(&head), indented_line(&rest)].cost(Cost::SPLIT),
+        row![flat(&head), indented_line(&trait_), indented_line(&self_ty)].cost(Cost::splits(2)),
+    ]);
+    fmt.ends_line_if_broken(fmt.alt_opt(joined, broken), block_follows)
 }
 
 /// `trait Name<T>: Bounds where ... { items }`
@@ -898,23 +785,26 @@ fn format_trait(fmt: &Formatter, item: Trait) -> Frag {
     let head = format_named_item_head(fmt, &item, item.trait_token().unwrap());
     let supertraits = (item.colon_token()).map(|colon| (colon, item.type_bound_list().unwrap()));
     let items = format_assoc_item_list(fmt, item.assoc_item_list().unwrap());
-    let brace = BraceLine::of_body(fmt, &items);
     let where_clause = item.where_clause();
-    let block_follows = brace.ends_broken_head(&where_clause);
+    let block_follows = BraceLine::of_body(fmt, &items).ends_broken_head(&where_clause);
     builder.push(trait_header(fmt, head, supertraits, block_follows));
-    push_where_clause_and_body(fmt, &mut builder, where_clause, brace, items);
+    push_where_clause_and_body(fmt, &mut builder, where_clause, items);
     builder.into_frag()
 }
 
-/// `: Type = value`; the value stays on the line of `=` or moves to the next line
-fn push_typed_value(
+/// `head: Type = value;` of a `const` or `static`, a `where` clause on the next line; the value
+/// stays on the line of `=` or moves to the next line
+fn format_value_item(
     fmt: &Formatter,
-    builder: &mut Builder,
+    head: Frag,
     colon: Option<SyntaxToken>,
     ty: Option<Type>,
     eq: Option<SyntaxToken>,
     value: Option<Expr>,
-) {
+    where_clause: Option<WhereClause>,
+) -> Frag {
+    let mut builder = Builder::new(fmt);
+    builder.push(head);
     if let Some(ty) = ty {
         let room = if value.is_some() { " =" } else { ";" };
         builder.push(format_type_annotation(
@@ -928,31 +818,25 @@ fn push_typed_value(
         builder.push_token(eq.unwrap(), Operator);
         builder.push(fmt.same_or_indented_line(format_expr(fmt, value), NextLine::InOrder));
     }
+    push_where_clause(fmt, &mut builder, where_clause, true);
+    builder.push_separator(SyntaxKind::SEMICOLON);
+    builder.into_frag()
 }
 
-/// `const NAME: Type = value;` or `const _: Type = value;`, a `where` clause on the next line
+/// `const NAME: Type = value;` or `const _: Type = value;`
 fn format_const(fmt: &Formatter, item: Const) -> Frag {
-    let mut builder = Builder::new(fmt);
     let name = format_name_or_underscore(fmt, item.name(), item.underscore_token());
     let keyword = item.const_token().unwrap();
-    builder.push(format_item_head(
+    let generics = item.generic_param_list();
+    format_value_item(
         fmt,
-        item.syntax(),
-        keyword,
-        name,
-        item.generic_param_list(),
-    ));
-    push_typed_value(
-        fmt,
-        &mut builder,
+        format_item_head(fmt, item.syntax(), keyword, name, generics),
         item.colon_token(),
         item.ty(),
         item.eq_token(),
         item.body(),
-    );
-    push_where_clause(fmt, &mut builder, item.where_clause(), true);
-    builder.push_separator(SyntaxKind::SEMICOLON);
-    builder.into_frag()
+        item.where_clause(),
+    )
 }
 
 /// `static NAME: Type = value;` or `static mut NAME: Type = value;`
@@ -963,24 +847,15 @@ fn format_static(fmt: &Formatter, item: Static) -> Frag {
     }
     name.push(format_name(fmt, item.name().unwrap()));
     let keyword = item.static_token().unwrap();
-    let mut builder = Builder::new(fmt);
-    builder.push(format_item_head(
+    format_value_item(
         fmt,
-        item.syntax(),
-        keyword,
-        name.into_frag(),
-        None,
-    ));
-    push_typed_value(
-        fmt,
-        &mut builder,
+        format_item_head(fmt, item.syntax(), keyword, name.into_frag(), None),
         item.colon_token(),
         item.ty(),
         item.eq_token(),
         item.body(),
-    );
-    builder.push_separator(SyntaxKind::SEMICOLON);
-    builder.into_frag()
+        None,
+    )
 }
 
 /// `type Name<T>: Bounds = Type;`; the type stays on the line of `=` or moves to the next line

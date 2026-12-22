@@ -3,12 +3,11 @@
 use super::attr::format_with_attrs;
 use super::expr::{format_range, range_op};
 use super::expr_list::single_item_separator;
-use super::path::{format_name_ref, format_path};
+use super::path::format_path;
+use super::seq::{format_seq, format_seq_breaking_after};
 use super::{format_unsupported, format_unsupported_kind};
 use crate::comments::{comment_follows, has_comments, is_code_kind};
-use crate::format::common::format_name;
-use crate::formatter::Edge::{Comma, Operator, Tight, Word};
-use crate::formatter::{Builder, Formatter, Frag, NextLine};
+use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::chain::{operator_chain, unindented_infix_chain, unindented_infix_fill};
 use crate::layout::head::HeadLayouts;
 use crate::layout::list::{
@@ -17,10 +16,10 @@ use crate::layout::list::{
 };
 use crate::syntax_utils::first_token;
 use ra_ap_syntax::ast::{
-    HasName, IdentPat, LiteralPat, OrPat, ParenPat, Pat, RangePat, RecordPat, RecordPatField,
-    RefPat, RestPat, SlicePat, TuplePat, TupleStructPat,
+    OrPat, ParenPat, Pat, RangePat, RecordPat, RecordPatField, RestPat, SlicePat, TuplePat,
+    TupleStructPat,
 };
-use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode};
+use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxNode, T};
 
 /// A pattern followed by more on its last line (`= expr`, `in iter`): a broken or-pattern hangs; a
 /// broken pattern costs a split
@@ -32,22 +31,6 @@ pub(super) fn pat_layouts(fmt: &Formatter, pat: Pat) -> HeadLayouts {
     } else {
         HeadLayouts::other(frag)
     }
-}
-
-fn format_ident_pat(fmt: &Formatter, pat: IdentPat) -> Frag {
-    let mut builder = Builder::new(fmt);
-    if let Some(token) = pat.ref_token() {
-        builder.push_token(token, Word);
-    }
-    if let Some(token) = pat.mut_token() {
-        builder.push_token(token, Word);
-    }
-    builder.push(format_name(fmt, pat.name().unwrap()));
-    if let Some(token) = pat.at_token() {
-        builder.push_token(token, Operator);
-        builder.push(format_pat(fmt, pat.pat().unwrap()));
-    }
-    builder.into_frag()
 }
 
 /// A single pattern in parentheses that may overflow: a struct, tuple struct or tuple pattern, also
@@ -104,26 +87,6 @@ fn format_slice_pat(fmt: &Formatter, pat: SlicePat) -> Frag {
     delimited_list(fmt, &delims, &items, layout)
 }
 
-/// `-1`, `"a"`
-fn format_literal_pat(fmt: &Formatter, pat: LiteralPat) -> Frag {
-    let mut builder = Builder::new(fmt);
-    if let Some(token) = pat.minus_token() {
-        builder.push_token(token, Tight);
-    }
-    builder.push_token(pat.literal().unwrap().token(), Word);
-    builder.into_frag()
-}
-
-fn format_ref_pat(fmt: &Formatter, pat: RefPat) -> Frag {
-    let mut builder = Builder::new(fmt);
-    builder.push_token(pat.amp_token().unwrap(), Tight);
-    if let Some(token) = pat.mut_token() {
-        builder.push_keyword(token);
-    }
-    builder.push(format_pat(fmt, pat.pat().unwrap()));
-    builder.into_frag()
-}
-
 fn format_paren_pat(fmt: &Formatter, pat: ParenPat) -> Frag {
     let inner = format_pat(fmt, pat.pat().unwrap());
     Delimiters::parens_of(pat.syntax()).enclose(fmt, inner)
@@ -171,20 +134,6 @@ fn is_small_pat(pat: &Pat, allow_tuple: bool) -> bool {
     }
 }
 
-/// `name`, `ref mut name` or `name: pat`, the pattern on the line of the name or the next
-/// (RhsBreak, as rustfmt)
-fn format_record_pat_field(fmt: &Formatter, field: RecordPatField) -> Frag {
-    let pat = format_pat(fmt, field.pat().unwrap());
-    let Some(name_ref) = field.name_ref() else {
-        return pat;
-    };
-    let mut builder = Builder::new(fmt);
-    builder.push(format_name_ref(fmt, name_ref));
-    builder.push_token(field.colon_token().unwrap(), Comma);
-    builder.push(fmt.same_or_indented_line(pat, NextLine::InOrder));
-    builder.into_frag()
-}
-
 /// `S { a, b: c, .. }`: on a single line within `struct_lit_width`, otherwise one field per line
 fn format_record_pat(fmt: &Formatter, pat: RecordPat) -> Frag {
     let mut builder = Builder::new(fmt);
@@ -193,12 +142,18 @@ fn format_record_pat(fmt: &Formatter, pat: RecordPat) -> Frag {
     let fields = list_items(list.syntax(), |node| match node.kind() {
         SyntaxKind::RECORD_PAT_FIELD => {
             let field = RecordPatField::cast(node).unwrap();
-            // `#[cfg(x)]` / `field,`, as in struct literals
+            // `#[cfg(x)]` / `field,`, as in struct literals; the pattern on the line of the name or
+            // the next (RhsBreak, as rustfmt)
             Some(format_with_attrs(fmt, &field, false, || {
-                format_record_pat_field(fmt, field.clone())
+                format_seq_breaking_after(fmt, field.syntax(), &[T![:]])
             }))
         }
-        SyntaxKind::REST_PAT => Some(format_rest_pat(fmt, RestPat::cast(node).unwrap())),
+        SyntaxKind::REST_PAT => {
+            let rest = RestPat::cast(node).unwrap();
+            Some(format_with_attrs(fmt, &rest, false, || {
+                format_seq(fmt, rest.syntax())
+            }))
+        }
         _ => None,
     });
     let trailing = if list.rest_pat().is_some() {
@@ -213,10 +168,6 @@ fn format_record_pat(fmt: &Formatter, pat: RecordPat) -> Frag {
     let delims = Delimiters::braces_of(list.syntax());
     builder.push(delimited_list(fmt, &delims, &fields, layout));
     builder.into_frag()
-}
-
-fn format_rest_pat(fmt: &Formatter, pat: RestPat) -> Frag {
-    fmt.token(pat.dotdot_token().unwrap(), Word)
 }
 
 /// Also the edition 2015 `a...b`, kept as it is (as rustfmt): ra_ap_syntax sees neither its `...`
@@ -243,19 +194,20 @@ fn format_range_pat(fmt: &Formatter, pat: RangePat) -> Frag {
 
 pub(super) fn format_pat(fmt: &Formatter, pat: Pat) -> Frag {
     match pat {
-        Pat::IdentPat(pat) => format_ident_pat(fmt, pat),
-        Pat::WildcardPat(pat) => fmt.token(pat.underscore_token().unwrap(), Word),
         Pat::TuplePat(pat) => format_tuple_pat(fmt, pat),
         Pat::TupleStructPat(pat) => format_tuple_struct_pat(fmt, pat),
         Pat::PathPat(pat) => format_path(fmt, pat.path().unwrap()),
-        Pat::LiteralPat(pat) => format_literal_pat(fmt, pat),
-        Pat::RefPat(pat) => format_ref_pat(fmt, pat),
         Pat::ParenPat(pat) => format_paren_pat(fmt, pat),
         Pat::OrPat(pat) => format_or_pat(fmt, pat),
         Pat::SlicePat(pat) => format_slice_pat(fmt, pat),
         Pat::RecordPat(pat) => format_record_pat(fmt, pat),
-        Pat::RestPat(pat) => format_rest_pat(fmt, pat),
         Pat::RangePat(pat) => format_range_pat(fmt, pat),
+        // `ref mut a @ B`, `&mut a`, `-1`, `_`, `..`
+        Pat::IdentPat(_)
+        | Pat::RefPat(_)
+        | Pat::LiteralPat(_)
+        | Pat::WildcardPat(_)
+        | Pat::RestPat(_) => format_seq(fmt, pat.syntax()),
         pat => format_unsupported_kind(fmt, pat.syntax()),
     }
 }

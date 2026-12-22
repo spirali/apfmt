@@ -3,9 +3,10 @@
 use super::expr::format_expr;
 use super::format_unsupported;
 use super::generics::format_angle_list;
+use super::seq::{format_seq, format_seq_in_delimiters};
 use super::ty::{format_ret_type, format_type};
 use crate::format::common::format_lifetime;
-use crate::formatter::Edge::{Operator, Tight, Word};
+use crate::formatter::Edge::{Tight, Word};
 use crate::formatter::{Builder, Formatter, Frag};
 use crate::layout::list::{
     Delimiters, FlatLimit, Hug, ListLayout, delimited_list, hug_last_item, list_items_cast,
@@ -62,20 +63,8 @@ pub(super) fn format_name_ref(fmt: &Formatter, name_ref: NameRef) -> Frag {
 
 /// `<T>` or `<T as Trait>` in `<T as Trait>::f`
 fn format_type_anchor(fmt: &Formatter, anchor: TypeAnchor) -> Frag {
-    let mut inner = Builder::new(fmt);
-    inner.push(format_type(fmt, anchor.ty().unwrap()));
-    if let Some(as_token) = anchor.as_token() {
-        inner.push_token(as_token, Word);
-        // `path_type()` returns the first path type, which is `T` in `<T as Trait>` (rust-analyzer#15778)
-        let trait_ty = anchor
-            .syntax()
-            .children()
-            .filter_map(Type::cast)
-            .nth(1)
-            .unwrap();
-        inner.push(format_type(fmt, trait_ty));
-    }
-    Delimiters::angles_of(anchor.syntax()).enclose(fmt, inner.into_frag())
+    let inner = format_seq_in_delimiters(fmt, anchor.syntax());
+    Delimiters::angles_of(anchor.syntax()).enclose(fmt, inner)
 }
 
 /// A single generic argument that may overflow its `<>`: a tuple type, also after `&` or `*`, as in
@@ -126,21 +115,10 @@ fn format_generic_arg(fmt: &Formatter, arg: GenericArg) -> Frag {
 
 /// `Item = u32` in `Iterator<Item = u32>`
 fn format_assoc_type_arg(fmt: &Formatter, arg: AssocTypeArg) -> Frag {
-    let (Some(eq_token), None) = (arg.eq_token(), arg.type_bound_list()) else {
+    if arg.eq_token().is_none() || arg.type_bound_list().is_some() {
         return format_unsupported(fmt, arg.syntax(), "an associated type bound");
-    };
-    let mut builder = Builder::new(fmt);
-    builder.push(format_name_ref(fmt, arg.name_ref().unwrap()));
-    if let Some(args) = arg.generic_arg_list() {
-        builder.push(format_generic_arg_list(fmt, args));
     }
-    builder.push_token(eq_token, Operator);
-    match (arg.ty(), arg.const_arg()) {
-        (Some(ty), _) => builder.push(format_type(fmt, ty)),
-        (None, Some(arg)) => builder.push(format_expr(fmt, arg.expr().unwrap())),
-        (None, None) => panic!("{arg:?}"),
-    }
-    builder.into_frag()
+    format_seq(fmt, arg.syntax())
 }
 
 /// `(A, B)` in `Fn(A, B) -> C`

@@ -31,6 +31,13 @@
 - A closure body starting with a block-like expression (`|a| { f }(a)`) no longer gets added braces, which broke the code
 - An associated type bound with an empty bound list (`Iterator<Item: >`) no longer causes a panic
 - A stray token in a bound list (`type A: const;`) no longer causes a panic or is dropped: it is reported as a syntax error
+- An attribute on the `..` of a struct pattern (`S { #[cfg(x)] .. }`) is no longer dropped
+- `unsafe` and `mut(...)` of a field (unstable: `unsafe a: u8`, `pub mut(crate) a: u8`) are no longer dropped
+- `super` of `super let` (unstable) is no longer dropped
+- The qualifiers of an `extern` block other than `unsafe` (`pub extern "C" {}`) and an attribute on the `..` of a struct literal are no longer dropped
+- The space after `impl` or `impl<T>` is no longer dropped in front of a type starting with a symbol: `impl<T> *const T {}` instead of `impl<T>*const T {}`
+- The space between a block comment and an operand starting with a symbol is no longer dropped: `= /* a */ &x` instead of `= /* a */&x`
+- Comments inside `[const]` of a trait bound are spaced as in other brackets: `[/* c */ const] A` instead of `[ /* c */const] A`
 
 ## 0.2.0 (2026-12-14)
 

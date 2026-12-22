@@ -1,6 +1,6 @@
 //! Expressions
 
-use super::attr::{debug_assert_attrs_placed, format_skippable_with_attrs};
+use super::attr::{debug_assert_attrs_placed, format_skippable_with_attrs, format_with_attrs};
 use super::chain::{
     format_postfix_chain, is_postfix_expr, operand_chain_in_parens, operator_chain_parts,
     postfix_chain_parts,
@@ -635,7 +635,8 @@ fn format_record_expr(fmt: &Formatter, expr: RecordExpr) -> Frag {
             if let Some(base) = list.spread() {
                 spread.push(format_expr(fmt, base));
             }
-            fields.push(ListItem::new(spread.into_frag()));
+            let spread = format_with_attrs(fmt, &list, false, || spread.into_frag());
+            fields.push(ListItem::new(spread));
             TrailingSeparator::Omitted
         }
         None => TrailingSeparator::IfVertical,
@@ -670,10 +671,8 @@ fn let_head_layouts(fmt: &Formatter, expr: &LetExpr, flat_next_line: bool) -> He
     let all_pat = pat.clone().all(fmt);
     let let_token = fmt.keyword(expr.let_token().unwrap());
     let eq = fmt.token(expr.eq_token().unwrap(), Operator);
-    let with_pat =
-        |pat: Frag, rhs: Frag| Builder::concat(fmt, [let_token.clone(), pat, eq.clone(), rhs]);
     let rhs = format_head_expr(fmt, expr.expr().unwrap()).map(|frag| fmt.keep_together(frag));
-    let HeadLayouts { hanging, other } = pattern_head(fmt, &pat, &all_pat, &rhs, with_pat);
+    let HeadLayouts { hanging, other } = pattern_head(fmt, &let_token, &pat, &all_pat, &eq, &rhs);
     let rhs = rhs.all(fmt);
     let next_line = if flat_next_line {
         fmt.flat_if_possible(rhs)
