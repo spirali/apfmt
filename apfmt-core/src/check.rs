@@ -192,6 +192,9 @@ fn push_steps(
             {
                 transparent.push(node);
             }
+            WalkEvent::Enter(NodeOrToken::Node(node)) if is_single_element_or_pat(&node) => {
+                transparent.push(node);
+            }
             WalkEvent::Enter(NodeOrToken::Node(node))
             | WalkEvent::Leave(NodeOrToken::Node(node))
                 if transparent.contains(&node) => {}
@@ -438,6 +441,19 @@ fn is_loop_tail_stmt(node: &SyntaxNode, edition: Edition) -> bool {
                 && (stmt.expr()).is_some_and(|e| takes_loop_semicolon(&list, &e, edition))
         })
     })
+}
+
+/// An or-pattern with a single element (`| x`).
+///
+/// The formatter wraps or unwraps such patterns to deal with leading pipes, so it is compared as
+/// if it was the inner pattern.
+fn is_single_element_or_pat(node: &SyntaxNode) -> bool {
+    if let Some(ast::Pat::OrPat(pat)) = ast::Pat::cast(node.clone()) {
+        let mut pats = pat.pats();
+        pats.next().is_some() && pats.next().is_none()
+    } else {
+        false
+    }
 }
 
 /// Not trivia, nor a token the formatter adds or removes (a trailing comma, a leading `|`, a stray

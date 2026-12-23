@@ -43,6 +43,13 @@ pub enum BraceStyle {
     SameLineWhere,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum MatchArmLeadingPipes {
+    Never,
+    Always,
+    Preserve,
+}
+
 pub struct Config {
     pub max_width: u32,
     pub tab_spaces: u32,
@@ -72,6 +79,7 @@ pub struct Config {
     pub trailing_semicolon: bool,
     /// `,` after a match arm whose body is a block (`A => {` / `...` / `},`); the Style Guide puts none
     pub match_block_trailing_comma: bool,
+    pub match_arm_leading_pipes: MatchArmLeadingPipes,
     /// `fn f() -> T { expr }` on a single line when its body holds a single statement or expression
     pub fn_single_line: bool,
     pub brace_style: BraceStyle,
@@ -117,6 +125,7 @@ impl Default for Config {
             short_array_element_width_threshold: 10,
             trailing_semicolon: true,
             match_block_trailing_comma: false,
+            match_arm_leading_pipes: MatchArmLeadingPipes::Never,
             fn_single_line: false,
             brace_style: BraceStyle::SameLineWhere,
             reorder_modules: true,
