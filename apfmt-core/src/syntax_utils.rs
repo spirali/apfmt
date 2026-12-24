@@ -663,7 +663,8 @@ fn has_chained_comparison(node: &SyntaxNode) -> bool {
 }
 
 /// Errors rust-analyzer parses without reporting them, rustc rejects them: an array without a
-/// length (`[x;]`), a stray token in a bound list (`T: const`)
+/// length (`[x;]`), a prefix expression without an operand (`Box<->`), or a stray token in a bound
+/// list (`T: const`)
 pub(crate) fn unreported_syntax_errors(node: &SyntaxNode) -> impl Iterator<Item = SyntaxError> {
     node.descendants().filter_map(|node| match node.kind() {
         SyntaxKind::ARRAY_EXPR => {
@@ -671,6 +672,15 @@ pub(crate) fn unreported_syntax_errors(node: &SyntaxNode) -> impl Iterator<Item 
             let bracket = array.r_brack_token()?;
             (array.semicolon_token().is_some() && array.exprs().count() < 2).then(|| {
                 SyntaxError::new_at_offset("expected expression", bracket.text_range().start())
+            })
+        }
+        SyntaxKind::PREFIX_EXPR => {
+            let prefix = ast::PrefixExpr::cast(node)?;
+            prefix.expr().is_none().then(|| {
+                SyntaxError::new_at_offset(
+                    "expected expression",
+                    prefix.syntax().text_range().end(),
+                )
             })
         }
         SyntaxKind::TYPE_BOUND_LIST => {

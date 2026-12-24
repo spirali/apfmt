@@ -208,6 +208,13 @@ mod tests {
     }
 
     #[test]
+    fn prefix_without_operand_is_syntax_error() {
+        let code = "impl Foo { fn a() -> Box <->; }";
+        let result = format_source_code(&Config::default(), code);
+        assert!(matches!(result, Err(Error::SyntaxErrors(errors)) if errors.len() == 1));
+    }
+
+    #[test]
     fn stray_token_in_bound_list_is_syntax_error() {
         for code in ["trait T { type A: const; }", "fn f<T: Copy + const>() {}"] {
             let result = format_source_code(&Config::default(), code);
