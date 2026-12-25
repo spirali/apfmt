@@ -38,6 +38,7 @@ struct TomlConfig {
     chain_width: Option<u32>,
     single_line_if_else_max_width: Option<u32>,
     single_line_let_else_max_width: Option<u32>,
+    hard_tabs: Option<bool>,
     tab_spaces: Option<u32>,
     blank_lines_upper_bound: Option<u32>,
     short_array_element_width_threshold: Option<u32>,
@@ -105,6 +106,7 @@ impl TomlConfig {
     }
 
     fn apply(&self, config: &mut Config) {
+        set_value(&mut config.hard_tabs, self.hard_tabs);
         set_value(&mut config.tab_spaces, self.tab_spaces);
         set_value(
             &mut config.blank_lines_upper_bound,

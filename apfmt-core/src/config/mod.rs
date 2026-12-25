@@ -45,6 +45,7 @@ pub enum BraceStyle {
 
 pub struct Config {
     pub max_width: u32,
+    pub hard_tabs: bool,
     pub tab_spaces: u32,
     pub blank_lines_upper_bound: u32,
     pub fn_call_width: u32,
@@ -104,6 +105,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             max_width: 100,
+            hard_tabs: false,
             tab_spaces: 4,
             blank_lines_upper_bound: 1,
             fn_call_width: 60,
